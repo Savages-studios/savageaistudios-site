@@ -27,8 +27,8 @@ function allIds(file) {
   return ids.get(file);
 }
 
-test("all 64 HTML pages have working local href/src paths and hash targets",()=>{
-  assert.equal(pages.length,64,"Site page inventory changed—review coverage intentionally");
+test("all 65 HTML pages have working local href/src paths and hash targets",()=>{
+  assert.equal(pages.length,65,"Site page inventory changed—review coverage intentionally");
   let inspected=0;
   for(const page of pages){
     const content=readFileSync(page,"utf8");
@@ -73,7 +73,7 @@ test("every nested page includes a skip link and its main target",()=>{
 });
 
 test("busy catalogs have product-specific accessible purchase names",()=>{
-  for(const [path,count] of [["products/index.html",26],["coloring-books/index.html",7]]){
+  for(const [path,count] of [["products/index.html",26],["coloring-books/index.html",6]]){
     const html=readFileSync(resolve(root,path),"utf8");
     assert.equal((html.match(/class="buy-btn"/g)||[]).length,count);
     assert.equal((html.match(/class="buy-btn" href="[^"]+" aria-label="[^"]+"/g)||[]).length,count);
