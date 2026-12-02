@@ -11,6 +11,24 @@ function reject(reason) { throw Object.assign(new Error(reason), { code: 'CHECKO
 const text = (x) => typeof x === 'string' && x.length > 0 ? x : undefined;
 const object = (x) => x && typeof x === 'object' && !Array.isArray(x) ? x : undefined;
 const regex = (pattern, value) => typeof value === 'string' && pattern.test(value);
+const REPO_REALITY_AUDIT_SKU = 'SIAV6-EA-REPO-REALITY-AUDIT-199';
+
+function readRepositoryIntake(session) {
+  const awaiting = { status: 'awaiting_intake' };
+  if (!Array.isArray(session.custom_fields)) return awaiting;
+  // New Stripe fields use alphanumeric keys. The retired link used repo_url.
+  const fields = session.custom_fields.filter(field => field?.key === 'repourl' || field?.key === 'repo_url');
+  if (fields.length !== 1 || fields[0].type !== 'text') return awaiting;
+  const location = text(object(fields[0].text)?.value)?.trim();
+  if (!location || !/^https?:\/\/[^/]/i.test(location) || /[\s\\?#\u0000-\u001f\u007f]/u.test(location))
+    return awaiting;
+  // Store a location for the manual reviewer. Parsing never fetches it or grants access.
+  let url;
+  try { url = new URL(location); }
+  catch { return awaiting; }
+  if (url.username || url.password || !url.pathname.split('/').some(Boolean)) return awaiting;
+  return { status: 'location_received', repositoryLocation: location };
+}
 
 export function validateOfferCatalog(offers) {
   if (!Array.isArray(offers) || offers.length === 0) reject('trusted offer catalog missing');
@@ -174,6 +192,9 @@ export function verifyPaidCheckout(rawBody, header, secret, offers,
     accountId: offer.accountId, livemode: offer.livemode,
     observedAt: new Date(observedAt * 1000).toISOString(),
     fulfillmentMode: offer.fulfillmentMode,
+    ...(offer.sku === REPO_REALITY_AUDIT_SKU
+      ? { repositoryIntake: Object.freeze(readRepositoryIntake(session)) }
+      : {}),
     // Link hint only: the checkout session above is the fulfillment key
     // and the purchase identity; a payment intent never widens either.
     paymentIntentId

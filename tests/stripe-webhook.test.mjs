@@ -17,6 +17,11 @@ const OFFER = Object.freeze({
   sku: 'COMM-20260908-MARKETPLACE-FACTURFORGE-PACK100',
   amountTotal: 1900, currency: 'usd', fulfillmentMode: 'manual'
 });
+const REPO_AUDIT_OFFER = Object.freeze({
+  ...OFFER, paymentLinkId: 'plink_offline_repo_audit_test', priceId: 'price_offline_repo_audit_test',
+  sku: 'SIAV6-EA-REPO-REALITY-AUDIT-199', amountTotal: 19900
+});
+const repositoryField = (value, key = 'repourl') => ({ key, type: 'text', text: { value } });
 const event = (overrides = {}, top = {}) => ({
   id: 'evt_offline_site_event', type: 'checkout.session.completed', account: OFFER.accountId, livemode: false,
   data: { object: {
@@ -52,7 +57,7 @@ test('site route durably records verified sale AND manual fulfillment work and d
   const post = async (v) => fetch(`${base}/api/stripe/webhook`, {
     method: 'POST', headers: { 'stripe-signature': v.header, 'content-type': 'application/json' }, body: v.raw
   });
-  const fixture = signed(event());
+  const fixture = signed(event({ custom_fields: [repositoryField('https://example.invalid/other-product')] }));
   const first = await post(fixture);
   assert.equal(first.status, 200);
   assert.deepEqual(await first.json(), { received: true, recorded: true, duplicate: false, fulfillmentStatus: 'pending' });
@@ -66,6 +71,7 @@ test('site route durably records verified sale AND manual fulfillment work and d
   assert.equal(stored.sale.providerEventId, 'evt_offline_site_event');
   assert.equal(stored.fulfillment.status, 'pending');
   assert.equal(stored.fulfillment.method, 'manual');
+  assert.equal(stored.fulfillment.intake, undefined);
 
   const duplicates = await Promise.all([post(fixture), post(fixture)]);
   for (const response of duplicates) {
@@ -103,6 +109,92 @@ test('site route durably records verified sale AND manual fulfillment work and d
   assert.equal((await readdir(directory)).filter((name) => name.endsWith('.json')).length, 1, 'rejections never record a sale');
   assert.equal((await fetch(`${base}/api/stripe/webhook`)).status, 405);
   assert.equal((await fetch(`${base}/api/not-found`)).status, 404);
+});
+
+test('paid repo audit records signed intake privately and leaves unusable intake pending', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'savage-repo-audit-intake-'));
+  let providerReads = 0;
+  const route = createStripeWebhookRoute({
+    signingSecret: SECRET, offers: [REPO_AUDIT_OFFER], ledgerDirectory: directory, nowSeconds: () => NOW,
+    stripeApiKey: 'rk_test_offline_fixture',
+    stripeFetch: async (url) => {
+      providerReads += 1;
+      assert.match(url, /^https:\/\/api\.stripe\.com\/v1\/checkout\/sessions\/cs_test_repo_audit_/);
+      return Response.json({ object: 'list', has_more: false, data: [
+        { quantity: 1, price: { id: REPO_AUDIT_OFFER.priceId } }
+      ] });
+    }
+  });
+  const server = createServer(route);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const url = 'http://127.0.0.1:' + server.address().port + '/api/stripe/webhook';
+  const post = async (eventLabel, sessionLabel, fields) => {
+    const fixture = signed(event({
+      id: 'cs_test_repo_audit_' + sessionLabel,
+      payment_link: REPO_AUDIT_OFFER.paymentLinkId,
+      amount_total: REPO_AUDIT_OFFER.amountTotal,
+      metadata: { sku: REPO_AUDIT_OFFER.sku, repo_url: 'https://example.invalid/wrong-source' },
+      line_items: undefined, custom_fields: fields
+    }, { id: 'evt_repo_audit_' + eventLabel }));
+    const response = await fetch(url, {
+      method: 'POST', headers: { 'stripe-signature': fixture.header }, body: fixture.raw
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const read = async (eventLabel) => {
+    const hash = createHash('sha256').update('evt_repo_audit_' + eventLabel).digest('hex');
+    return JSON.parse(await readFile(join(directory, hash + '.json'), 'utf8'));
+  };
+  const repository = 'https://example.invalid/team/repository.git';
+  assert.deepEqual(await post('accepted', 'first', [repositoryField(repository)]), {
+    received: true, recorded: true, duplicate: false, fulfillmentStatus: 'pending',
+    intakeStatus: 'location_received'
+  });
+  const stored = await read('accepted');
+  assert.equal(stored.sale.amountTotal, 19900);
+  assert.equal(stored.fulfillment.method, 'manual');
+  assert.deepEqual(stored.fulfillment.intake, {
+    status: 'location_received', repositoryLocation: repository
+  });
+  assert.deepEqual(await post('retry', 'first', [repositoryField('https://example.invalid/other-repo')]), {
+    received: true, recorded: false, duplicate: true, fulfillmentStatus: 'pending',
+    intakeStatus: 'location_received'
+  });
+  assert.deepEqual(await read('accepted'), stored, 'another delivery cannot replace the acquired intake');
+  assert.deepEqual(await post('legacy', 'legacy', [repositoryField(repository, 'repo_url')]), {
+    received: true, recorded: true, duplicate: false, fulfillmentStatus: 'pending',
+    intakeStatus: 'location_received'
+  });
+  assert.deepEqual((await read('legacy')).fulfillment.intake, stored.fulfillment.intake);
+
+  const malformed = [
+    undefined, {}, [repositoryField(' ')], [repositoryField('not a URL')],
+    [repositoryField('https:///example.invalid/repository')],
+    [repositoryField('https://example.invalid/')],
+    [repositoryField('https://secret@example.invalid/repository')],
+    [repositoryField('https://example.invalid/repository?secret=hidden')],
+    [repositoryField(repository), repositoryField(repository, 'repo_url')],
+    [repositoryField('file:///tmp/private'), repositoryField(repository)],
+    [repositoryField(repository, 'RepoUrl')],
+    [{ key: 'repo_url', type: 'numeric', numeric: { value: '42' } }]
+  ];
+  for (const [index, fields] of malformed.entries()) {
+    const label = 'unusable_' + index;
+    assert.deepEqual(await post(label, label, fields), {
+      received: true, recorded: true, duplicate: false, fulfillmentStatus: 'pending',
+      intakeStatus: 'awaiting_intake'
+    });
+    const queued = await read(label);
+    assert.equal(queued.sale.amountTotal, 19900);
+    assert.deepEqual(queued.fulfillment.intake, { status: 'awaiting_intake' });
+  }
+  assert.equal(providerReads, 3 + malformed.length);
+  assert.equal((await readdir(directory)).filter(name => name.endsWith('.json')).length, 2 + malformed.length);
 });
 
 test('trusted product configuration and raw signature validation fail closed', () => {

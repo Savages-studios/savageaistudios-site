@@ -9,6 +9,8 @@ on:
       - index.html
       - site-refresh.css
       - work.html
+      - faultline.html
+      - 'catalog/**'
       - 'tests/**'
       - 'products/**'
       - 'coloring-books/**'

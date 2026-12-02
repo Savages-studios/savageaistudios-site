@@ -153,8 +153,11 @@ export function createStripeWebhookRoute({ signingSecret, stripeApiKey, offers, 
     const recordedStatus = outcome.row?.fulfillment?.status
       ?? (outcome.revoked ? 'revoked' : 'pending');
     if (purchase.fulfillmentMode !== 'automated' || outcome.duplicate || outcome.revoked) {
+      const intake = purchase.repositoryIntake
+        ? { intakeStatus: outcome.row?.fulfillment?.intake?.status ?? 'awaiting_intake' }
+        : {};
       respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: outcome.duplicate,
-                          fulfillmentStatus: recordedStatus });
+                          fulfillmentStatus: recordedStatus, ...intake });
       return true;
     }
     let delivery;
