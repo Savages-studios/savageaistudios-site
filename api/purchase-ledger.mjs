@@ -300,7 +300,8 @@ export class PurchaseLedger {
         sku: purchase.sku,
         status: 'pending',
         method: purchase.fulfillmentMode,
-        sourceEventId: purchase.eventId
+        sourceEventId: purchase.eventId,
+        ...(purchase.repositoryIntake ? { intake: purchase.repositoryIntake } : {})
       }
     };
     const temp = await writeDurableTemp(this.directory, 'record', row);
