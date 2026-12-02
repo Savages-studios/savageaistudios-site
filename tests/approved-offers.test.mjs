@@ -44,6 +44,7 @@ test('catalog and product pages name the actual Pack and Navigator deliverables'
   assert.match(pack, /100 invoice documents/);
   assert.match(pack, /\$19 one-time/);
   assert.match(pack, /manually by email, usually within one business day after purchase/);
+  assert.doesNotMatch(pack, /buy\.stripe\.com/, 'current link provisions credits; the published offer describes a file pack');
   const navigator = await read('products/phase-space-navigator/index.html');
   assert.match(navigator, /\$79 one-time/);
   for (const widget of ['GraphCanvas', 'DSitSphere', 'EnergyManifold']) {
