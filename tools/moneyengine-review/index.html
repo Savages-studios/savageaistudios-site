@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>MoneyEngine Case Review | Savage AI Studios</title>
+  <link rel="stylesheet" href="../../style.css">
+  <link rel="stylesheet" href="workspace.css">
+  <link rel="icon" href="../../assets/master-mark.webp" type="image/webp">
+  <script type="module" src="workspace.mjs"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../../">Savage AI Studios</a>
+    <nav aria-label="Primary">
+      <a href="../../products/moneyengine-79/">MoneyEngine</a>
+      <a href="../../work.html">Products &amp; Work</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+  <section class="section alt">
+    <div class="wrap review-intro">
+      <p class="kicker">MoneyEngine · Local operator review</p>
+      <h1>Case Review</h1>
+      <p class="lede">Check a V124 status export, find cases that need attention, and compare two snapshots of the local journal.</p>
+    </div>
+  </section>
+  <section class="section review-body">
+    <div class="wrap">
+      <h2>Open case reports</h2>
+      <p id="file-help">Choose a redacted V124 status export up to 1 MiB. Selected files are processed in this browser tab. Keep claimant records and operator credentials in the private workspace.</p>
+      <noscript><p class="note">Enable JavaScript in a trusted browser to inspect local reports.</p></noscript>
+      <div id="workspace" hidden>
+        <div class="review-inputs">
+          <div class="card">
+            <label for="current-file">Current report</label>
+            <input id="current-file" type="file" accept=".json,application/json" aria-describedby="file-help">
+            <p id="current-status" class="report-status" role="status"></p>
+          </div>
+          <div class="card">
+            <label for="baseline-file">Baseline report <span class="muted">(optional)</span></label>
+            <input id="baseline-file" type="file" accept=".json,application/json" aria-describedby="file-help">
+            <p id="baseline-status" class="report-status" role="status"></p>
+          </div>
+        </div>
+        <div class="review-actions">
+          <button id="load-demo" class="buy-btn" type="button">Load synthetic example</button>
+          <button id="clear" class="review-secondary" type="button">Clear reports</button>
+        </div>
+        <p id="workspace-status" role="status"></p>
+
+        <section id="results" hidden aria-labelledby="results-title">
+          <h2 id="results-title">Current case queue</h2>
+          <p id="report-source"></p>
+          <dl class="review-totals">
+            <div class="card"><dt>Cases</dt><dd id="case-count"></dd></div>
+            <div class="card"><dt>Overdue</dt><dd id="overdue-count"></dd></div>
+            <div class="card"><dt>Blocked</dt><dd id="blocked-count"></dd></div>
+          </dl>
+          <p class="note">The content digest matched the report. Verify the export’s origin and operator authentication code in the private MoneyEngine workspace.</p>
+          <details>
+            <summary>Report content SHA-256</summary>
+            <code id="report-digest" class="digest"></code>
+          </details>
+          <p id="comparison" role="status"></p>
+          <div class="review-filters">
+            <label for="queue-filter">Show
+              <select id="queue-filter">
+                <option value="all">All cases</option>
+                <option value="attention">Blocked or overdue</option>
+                <option value="blocked">Blocked</option>
+                <option value="overdue">Overdue</option>
+                <option value="changes">Comparison changes</option>
+              </select>
+            </label>
+            <label for="case-search">Case ID prefix
+              <input id="case-search" type="search" placeholder="Example: a31f" autocomplete="off" maxlength="64">
+            </label>
+          </div>
+          <p id="queue-summary" role="status"></p>
+          <ul id="case-list" class="review-cases" aria-label="Case queue"></ul>
+        </section>
+      </div>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap">Savage AI Studios</div></footer>
+</body>
+</html>

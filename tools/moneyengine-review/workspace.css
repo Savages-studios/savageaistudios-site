@@ -1,0 +1,45 @@
+.review-intro h1 {
+  margin: 0 0 .5rem;
+  font-size: clamp(2.25rem, 8vw, 4rem);
+  line-height: 1.1;
+}
+.review-intro .lede { margin-bottom: 0; }
+.review-body { padding-block: clamp(2rem, 5vw, 4rem); }
+.review-inputs, .review-filters, .review-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 1rem;
+  margin-block: 1.25rem;
+}
+.review-inputs label, .review-filters label, .review-totals dt { font-weight: 700; }
+.review-inputs input, .review-filters :is(input, select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.65rem;
+  margin-top: .35rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: .5rem;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.review-actions button { min-height: 2.65rem; font: inherit; font-weight: 700; cursor: pointer; }
+.review-secondary {
+  padding: .48rem 1.1rem;
+  border: 1px solid var(--lavender);
+  border-radius: 3px;
+  color: var(--lavender);
+  background: var(--bg);
+}
+.review-inputs .card, .review-totals .card, .review-cases .card { min-width: 0; margin: 0; }
+.muted { color: var(--muted); }
+.report-status:empty, #workspace-status:empty, #comparison:empty { margin: 0; }
+.review-totals dd { margin: 0; color: var(--seafoam); font-size: 1.7rem; font-weight: 750; }
+.review-cases { display: grid; gap: 1rem; list-style: none; padding: 0; }
+.review-cases .card h3 { margin: 0 0 .25rem; overflow-wrap: anywhere; }
+.review-cases .card p { margin: .3rem 0; }
+.review-cases .blocker { color: var(--pink); }
+.digest { overflow-wrap: anywhere; }
