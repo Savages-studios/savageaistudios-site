@@ -78,6 +78,10 @@
   document.querySelectorAll(".hero-canvas").forEach(function (canvas) {
     var ctx = canvas.getContext("2d");
     if (!ctx) return;
+    var palette = window.getComputedStyle(canvas);
+    var seafoam = palette.getPropertyValue("--seafoam").trim();
+    var lavender = palette.getPropertyValue("--lavender").trim();
+    if (!seafoam || !lavender) return;
     var W = 0, H = 0, parts = [], running = false, t = 0;
     var rafId = 0, lastFrame = 0, visible = false;
     var N = window.innerWidth < 640 ? 55 : 110;
@@ -95,7 +99,7 @@
         vy: (Math.random() - 0.5) * 0.6,
         r: Math.random() * 1.9 + 0.5,
         o: Math.random() * 0.55 + 0.2,
-        electric: Math.random() < 0.22
+        primary: Math.random() < 0.22
       };
     }
     function init() {
@@ -133,23 +137,24 @@
         }
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = p.electric
-          ? "rgba(89,230,255," + p.o.toFixed(2) + ")"
-          : "rgba(232,178,100," + p.o.toFixed(2) + ")";
+        ctx.fillStyle = p.primary ? seafoam : lavender;
+        ctx.globalAlpha = p.o;
         ctx.fill();
       }
       // faint links between near neighbours — the flock reading as one organism
       ctx.lineWidth = 0.5;
+      ctx.strokeStyle = lavender;
       for (var a = 0; a < parts.length; a++) {
         for (var b = a + 1; b < parts.length; b++) {
           var dx2 = parts[a].x - parts[b].x, dy2 = parts[a].y - parts[b].y;
           var dd = dx2 * dx2 + dy2 * dy2;
           if (dd < 2600) {
-            ctx.strokeStyle = "rgba(160,180,200," + (0.10 * (1 - dd / 2600)).toFixed(3) + ")";
+            ctx.globalAlpha = 0.10 * (1 - dd / 2600);
             ctx.beginPath(); ctx.moveTo(parts[a].x, parts[a].y); ctx.lineTo(parts[b].x, parts[b].y); ctx.stroke();
           }
         }
       }
+      ctx.globalAlpha = 1;
     }
     function loop(time) {
       rafId = 0;

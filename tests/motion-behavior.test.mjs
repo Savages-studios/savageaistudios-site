@@ -17,11 +17,13 @@ function makeHarness({withCanvas=false}={}) {
   const pending = new Map();
   const cancelled = [];
   const observerInstances = [];
+  const drawnColors = [];
+  const stylesheetPalette = {"--seafoam":"#74ffdf","--lavender":"#c7a9ff"};
   let rafCounter=0,draws=0;
   const media={matches:false,addEventListener(event,fn){listeners.media=fn}};
   const context2D={
     clearRect(){draws++},beginPath(){},arc(){},fill(){},moveTo(){},lineTo(){},stroke(){},
-    set fillStyle(v){},set strokeStyle(v){},set lineWidth(v){}
+    set fillStyle(value){drawnColors.push(value)},set strokeStyle(v){},set lineWidth(v){}
   };
   const canvas={
     parentElement:{getBoundingClientRect(){return {width:500,height:260}}},
@@ -47,6 +49,10 @@ function makeHarness({withCanvas=false}={}) {
   const window={
     location,innerWidth:500,scrollY:0,
     matchMedia(){return media},
+    getComputedStyle(element){
+      assert.equal(element,canvas);
+      return {getPropertyValue(name){return stylesheetPalette[name] ?? ""}};
+    },
     addEventListener(event,fn){listeners["window-"+event]=fn},
     IntersectionObserver:FakeObserver
   };
@@ -60,7 +66,7 @@ function makeHarness({withCanvas=false}={}) {
   runInNewContext(code,globals);
   return {
     canvas,media,document,window,listeners,timers,pending,cancelled,observerInstances,bodyClasses,
-    draws(){return draws},
+    draws(){return draws},drawnColors,stylesheetPalette,
     click(href,{target="_self",download=false,modified=false}={}){
       let prevented=false;
       const anchor={
@@ -127,6 +133,9 @@ test("particle animation starts only in view and stops when hidden or scrolled a
   assert.equal(h.pending.size,1,"First visible frame scheduled");
   h.tick(1000);
   assert.ok(h.draws()>0,"Visible frame actually draws");
+  assert.ok(h.drawnColors.length>0,"Painted particles use a fill color");
+  assert.ok(h.drawnColors.every(color=>Object.values(h.stylesheetPalette).includes(color)),
+    "Particles must inherit their fill colors from the stylesheet");
   assert.equal(h.pending.size,1,"One future frame, not a runaway chain");
   h.document.hidden=true;
   h.listeners.visibilitychange();

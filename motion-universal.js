@@ -42,6 +42,10 @@
   host.insertBefore(canvas,host.firstChild);
   const context = canvas.getContext("2d",{alpha:true});
   if (!context) {canvas.remove();return}
+  const palette = window.getComputedStyle(canvas);
+  const seafoam = palette.getPropertyValue("--seafoam").trim();
+  const lavender = palette.getPropertyValue("--lavender").trim();
+  if (!seafoam || !lavender) {canvas.remove();return}
   const narrow = window.matchMedia("(max-width: 640px)");
   let width=0,height=0,points=[],alive=true,inView=false,frameId=0,lastFrame=0;
   const frameDuration = 1000/24;
@@ -83,9 +87,11 @@
         const y=(p.y+t*90*p.speed)%height;
         context.beginPath();
         context.arc(x,y,p.radius,0,Math.PI*2);
-        context.fillStyle=i%5===0?"rgba(103,235,237,.55)":"rgba(232,178,100,.36)";
+        context.fillStyle=i%5===0?seafoam:lavender;
+        context.globalAlpha=i%5===0?.55:.36;
         context.fill();
       }
+      context.globalAlpha=1;
     }
     frameId=requestAnimationFrame(draw);
   }

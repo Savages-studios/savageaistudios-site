@@ -75,11 +75,19 @@ test("search metadata points at the public studio domain",() => {
   assert.match(homepage,/<meta name="description"/);
 });
 
-test("isolated styles load after preserved shared stylesheet",() => {
-  const oldStyle=homepage.indexOf('href="style.css"');
+test("refreshed layouts load after and inherit the locked studio palette",() => {
+  const sharedStyle=homepage.indexOf('href="style.css"');
   const refreshStyle=homepage.indexOf('href="site-refresh.css"');
-  assert.ok(oldStyle>=0&&refreshStyle>oldStyle);
-  assert.ok(stylesheet.startsWith("/* Savage AI Studios homepage refresh"));
+  assert.ok(sharedStyle>=0&&refreshStyle>sharedStyle);
+  const base=readFileSync(resolve(root,"style.css"),"utf8");
+  const motion=readFileSync(resolve(root,"motion-universal.css"),"utf8");
+  for(const [name,hex] of Object.entries({
+    bg:"101417",seafoam:"67ffd6",lavender:"c9a4ff",pink:"ff70c8"
+  })) {
+    assert.match(base,new RegExp(`--${name}:\\s*#${hex}\\s*;`,"i"));
+    assert.doesNotMatch(stylesheet+motion,new RegExp(`--${name}\\s*:`),
+      `Page-family styles must inherit --${name}`);
+  }
   assert.match(homepage,/class="refresh-v3"/);
   assert.match(stylesheet,/\.refresh-v3 \.hero-grid/);
 });

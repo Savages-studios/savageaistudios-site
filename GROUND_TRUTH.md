@@ -127,6 +127,32 @@ longer.
 - Main is **not all-green**: the `homepage-static` check-run on the
   current head is failing (see CI above).
 
+## December 2, 2026 · storefront palette and release authority
+
+- Current source baseline `8453beb651c512fced2b6dc43d9b7b7eca0b2546`.
+  The UI audit matched the live page and visual asset bytes to the
+  GitHub Pages baseline. All 64 pages failed the palette at that revision.
+- The review branch `tights/estate-site-palette` centralizes textured
+  glass gunmetal and the seafoam, lavender and pink roles in `style.css`.
+  The refreshed and nested families inherit those values, including
+  both canvas renderers. The local tests and before/after captures are
+  filed under `handoffs/estate-site-palette-2026-12-02/` in savages-assistants.
+- Tights verified the repaired Fixit return on the public apex. It shows
+  neutral wording, with no payment-confirmation claim or PDF link. The
+  legacy redirect target is part of Linode re-hosting acceptance.
+- On the owner's December 2 ruling, the estate's release route is
+  Tights' Linode re-hosting program. Vercel is retired from that route.
+  Hosted Actions are under a billing block and exact-head local replay
+  supplies the review evidence. This branch authorizes review only.
+- Savage's December 2 Stripe account ruling supersedes the November link
+  repoint record below. Use the sole canonical account in
+  [Tights' filed record](https://github.com/Savages-studios/savages-assistants/blob/f37764baa36e549f355d97f2df6fe4f6e596589f/handoffs/STRIPE-CANONICAL-RECORD.md).
+  The superseded registry is a pointer list for rebuilding offers.
+- After building and hardening, every product needs its final video
+  customer walk. Record the storefront, canonical checkout, delivery
+  and the buyer actually using the delivered product. This palette
+  review covers the storefront portion.
+
 ## Estate rule
 
 Update this file after any significant repo change. No claims without verification.
@@ -180,7 +206,7 @@ Remaining gates are **independent security review, actual website webhook deploy
 
 ## 2026-11-05 update — Stripe repoint (PR #20) + catalog publishing (PR #22)
 
-- **PR #20 (Stripe repoint)** merged 2026-11-05 (main `cdaabc9b28b7`): every buy link on the site now points at the NEW Stripe account (`acct_1UYG8zCG8Je0vWdb`) per `~/workspace/stripe-rewire-2026-11-04/DOOR-REGISTRY.json` (76 live doors); the 43 old-account URLs recorded in the 2026-11-04 section above are gone. Five flagship doors (Faultline $499/$999, CEROS Report $999, MoneyEngine $79, Starr Signature Genome $299) are PUBLIC per Savage's 2026-11-05 ruling.
+- **PR #20 (historical Stripe link repoint)** merged 2026-11-05 (main `cdaabc9b28b7`). That change replaced the buy URLs with entries from the 76-link registry. Savage's December 2 ruling superseded that wiring, declared its account nonexistent for the estate, and designated the registry as a legacy pointer list for rebuilding on the canonical account. The five flagship door labels below describe the November 5 publishing decision only: Faultline $499/$999, CEROS Report $999, MoneyEngine $79, Starr Signature Genome $299.
 - **PR #22 (catalog publishing)** merged 2026-11-05 (merge commit `7bb9e8dbe29e`; merged tree `897253261ed` byte-identical to the verified PR head tree; **111 blobs**, base 91 + 20 new): 19 new product pages under `products/<catalog-slug>/` for every previously pageless PUBLIC door (both Reversal doors, 3 gateway credit packs, 3 spec-ad tiers, FR-Invoice Bridge, both Faultline tiers, CEROS Report, MoneyEngine, Starr Signature Genome, Regulatory Delta Report, Regulatory Change Monitor, MCP Conformance Audit, Competitive Dominance Audit, coloring-books bundle) + `catalog/index.html` listing all **62 PUBLIC** products by family with their registry buy links. Test inventories updated (44→64 pages; 43→63 motion-checked). PARKED (12) and GATED (2) records carry no page and no listing, per the master catalog's own do-not-list marking (Founding $249 quoted-only; AgentPay license floor manual-only).
 - **Tights' verification of record (own runs on the exact tree):** suite **82/82** (`npm test`); all **62** distinct buy.stripe.com URLs on the site match DOOR-REGISTRY.json exactly by SKU; **zero** of the 44 old-account URLs present anywhere; catalog index carries exactly the 62 PUBLIC URLs once each; catalog↔registry cross-check zero disagreements across all 76 records.
 - Known follow-ups (not done here): wire `catalog/` into site nav; refresh the now-stale FR-Invoice Bridge card copy on `work.html` (test-pinned); 24 pre-existing PUBLIC pages live at legacy short slugs rather than catalog slugs (the catalog index links to the pages that exist).
