@@ -6,8 +6,11 @@
   line-height:1.65;
 }
 .refresh-v3 a {text-underline-offset:.22em}
-/* Decorative arrows and stars inherit their interface color instead of using emoji art. */
-.refresh-v3 [aria-hidden="true"] {font-variant-emoji:text}
+/* Prefer symbol fonts for decorative arrows and stars so they inherit interface color. */
+.refresh-v3 :is(a > span:not(.showcase-icon), .showcase-foot > span, .solution-symbol)[aria-hidden="true"] {
+  font-family:"DejaVu Sans","Segoe UI Symbol","Apple Symbols","Noto Sans Symbols 2",sans-serif;
+  font-variant-emoji:text;
+}
 .refresh-v3 a:focus-visible,
 .refresh-v3 summary:focus-visible {outline:3px solid var(--pink);outline-offset:4px;border-radius:3px}
 .refresh-v3 .wrap {max-width:var(--max);padding-left:clamp(1.25rem,4vw,3rem);padding-right:clamp(1.25rem,4vw,3rem)}
