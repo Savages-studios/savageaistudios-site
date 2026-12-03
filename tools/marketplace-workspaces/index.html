@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#101417">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Marketplace Evidence Workspaces | Savage AI Studios</title>
+  <link rel="stylesheet" href="../../style.css">
+  <link rel="stylesheet" href="../../site-refresh.css">
+  <link rel="stylesheet" href="workspaces.css">
+  <link rel="icon" href="../../assets/master-mark.webp">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body class="refresh-v3 interior-refresh">
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../../index.html" aria-label="Savage AI Studios homepage"><img class="brand-mark" src="../../assets/master-mark.webp" alt="" width="1600" height="1600">SAVAGE <strong>AI STUDIOS</strong></a>
+    <nav class="desktop-nav" aria-label="Primary navigation"><a href="../../index.html">Home</a><a href="../../work.html">Products &amp; Work</a></nav>
+    <details class="mobile-menu">
+      <summary>Menu</summary>
+      <nav aria-label="Mobile navigation"><a href="../../index.html">Home</a><a href="../../work.html">Products &amp; Work</a></nav>
+    </details>
+  </div>
+</header>
+<main id="main">
+  <section class="page-hero">
+    <div class="wrap hero-inner">
+      <p class="kicker">Marketplace review workspaces</p>
+      <h1>Review marketplace evidence</h1>
+      <p class="hero-sub">Open product reports, inspect their recorded findings, and save a digest of the evidence you reviewed. Files are processed in your browser.</p>
+    </div>
+  </section>
+  <section class="section">
+    <div class="wrap">
+      <p id="workspace-fallback">JavaScript loads the local report workspaces. Enable it and reopen this page to inspect evidence.</p>
+      <div id="workspace" hidden>
+        <div class="form-field workspace-picker">
+          <label for="family">Product workspace</label>
+          <select id="family" aria-describedby="workflow-description"></select>
+        </div>
+        <div class="workspace-layout">
+          <section class="card workspace-card" aria-labelledby="input-title">
+            <h2 id="input-title">Evidence input</h2>
+            <p id="workflow-description"></p>
+            <p id="input-scope" class="workspace-hint">Use a sample or add a JSON report produced by the selected product. Each input can be up to 1 MiB.</p>
+            <form id="evidence-form" aria-describedby="input-scope">
+              <div class="form-field">
+                <label id="primary-label" for="primary-json">Product report JSON</label>
+                <textarea id="primary-json" rows="7" spellcheck="false"></textarea>
+                <label class="file-label" for="primary-file">Open a primary JSON file</label>
+                <input type="file" id="primary-file" accept="application/json,.json">
+              </div>
+              <div class="form-field" id="secondary-fields" hidden>
+                <label id="secondary-label" for="secondary-json">Comparison report JSON</label>
+                <textarea id="secondary-json" rows="5" spellcheck="false"></textarea>
+                <label class="file-label" for="secondary-file">Open a comparison JSON file</label>
+                <input type="file" id="secondary-file" accept="application/json,.json">
+              </div>
+              <div class="workspace-actions">
+                <button class="btn btn-primary" type="submit">Inspect evidence</button>
+                <button class="btn btn-outline" type="button" id="sample">Load sample</button>
+                <button class="btn btn-outline" type="reset">Clear inputs</button>
+              </div>
+            </form>
+          </section>
+          <section class="card workspace-card" aria-labelledby="result-title">
+            <h2 id="result-title">Review result</h2>
+            <p id="workspace-status" role="status" aria-atomic="true"></p>
+            <p id="workspace-error" role="alert" aria-atomic="true"></p>
+            <div id="result-details" hidden>
+              <h3>Recorded evidence</h3>
+              <dl id="checks"></dl>
+              <div id="table-region" class="workspace-table" role="region" aria-label="Recorded evidence rows" tabindex="0" hidden>
+                <table>
+                  <thead><tr id="table-columns"></tr></thead>
+                  <tbody id="table-rows"></tbody>
+                </table>
+              </div>
+              <p class="workspace-hint">The download contains input digests and the review scope. It excludes the report contents.</p>
+              <button class="btn btn-outline" id="download" type="button">Download local review receipt</button>
+            </div>
+            <p class="workspace-source">Source contract <code id="workflow-source"></code></p>
+          </section>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap footer-inner"><span>&copy; 2026 Savage AI Studios</span><a href="../../legal.html">Legal</a></div>
+</footer>
+</body>
+</html>
