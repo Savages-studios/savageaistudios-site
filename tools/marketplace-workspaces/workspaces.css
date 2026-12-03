@@ -95,6 +95,7 @@
 
 .workspace-table table {
   width: 100%;
+  min-width: 30rem;
   border-collapse: collapse;
   text-align: start;
   font-size: .88rem;
