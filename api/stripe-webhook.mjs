@@ -1,5 +1,17 @@
+import { resolve } from 'node:path';
 import { verifyPaidCheckout, verifySignedChargeRefund, verifySignedCheckoutEnvelope, verifySignedEventEnvelope, validateOfferCatalog, FULFILLMENT_EVENT_TYPES } from './stripe-verifier.mjs';
 import { PurchaseLedger } from './purchase-ledger.mjs';
+
+// One server process owns a ledger. Serialize refunds with checkout work,
+// including automated dispatch, so a refund cannot overtake the send gate.
+const ledgerTurns = new Map();
+async function withLedgerTurn(key, work) {
+  const run = (ledgerTurns.get(key) ?? Promise.resolve()).then(work);
+  const tail = run.catch(() => {});
+  ledgerTurns.set(key, tail);
+  try { return await run; }
+  finally { if (ledgerTurns.get(key) === tail) ledgerTurns.delete(key); }
+}
 
 async function readRaw(req, max = 256 * 1024) {
   const chunks = [];
@@ -53,7 +65,8 @@ export function createStripeWebhookRoute({ signingSecret, stripeApiKey, offers, 
     throw new Error('Automatic fulfillment requires a configured fulfillment engine');
   if (fulfillment !== undefined && (!fulfillment || typeof fulfillment.fulfill !== 'function'))
     throw new Error('Invalid fulfillment engine');
-  const ledger = new PurchaseLedger(ledgerDirectory);
+  const ledger = new PurchaseLedger(ledgerDirectory, { accountId: catalog[0].accountId });
+  const ledgerKey = resolve(ledgerDirectory);
   return async (req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
     if (pathname !== '/api/stripe/webhook') return false;
@@ -70,11 +83,8 @@ export function createStripeWebhookRoute({ signingSecret, stripeApiKey, offers, 
       return true;
     }
     if (signedEvent.event.type === 'charge.refunded') {
-      // A verified refund revokes the entitlement its charge paid for.
-      // The claim is resolved through the payment-intent link stored at
-      // checkout time; a refund that matches no stored purchase is
-      // acknowledged as unmatched and records nothing (no phantom
-      // revocation), so Stripe stops retrying it.
+      // Remember a verified refund even when its Checkout Session has not
+      // arrived. A later matching checkout may never become actionable.
       let refund;
       try {
         refund = verifySignedChargeRefund(raw, req.headers['stripe-signature'],
@@ -83,23 +93,22 @@ export function createStripeWebhookRoute({ signingSecret, stripeApiKey, offers, 
         respond(res, 400, { received: false, error: 'CHECKOUT_REJECTED', reason: error.message });
         return true;
       }
-      try {
-        const outcome = await ledger.revokeForRefund(refund);
-        if (!outcome.matched) {
-          respond(res, 200, { received: true, recorded: false, duplicate: false, revoked: false, unmatched: true });
-        } else if (outcome.duplicate) {
-          respond(res, 200, { received: true, recorded: false, duplicate: true, revoked: true,
-                              claimState: 'revoked', fulfillmentStatus: outcome.row?.fulfillment?.status ?? 'revoked' });
-        } else {
-          respond(res, 200, { received: true, recorded: true, duplicate: false, revoked: true,
-                              claimState: 'revoked', fulfillmentStatus: outcome.row?.fulfillment?.status ?? 'revoked' });
+      return withLedgerTurn(ledgerKey, async () => {
+        try {
+          const outcome = await ledger.revokeForRefund(refund);
+          if (!outcome.matched) {
+            respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: outcome.duplicate,
+                                revoked: false, unmatched: true });
+          } else {
+            respond(res, 200, { received: true, recorded: !outcome.duplicate, duplicate: outcome.duplicate,
+                                revoked: true, claimState: 'revoked', fulfillmentStatus: 'revoked' });
+          }
+        } catch {
+          // A failed durable write must be retried before acknowledgment.
+          respond(res, 503, { received: false, error: 'PURCHASE_LEDGER_UNAVAILABLE' });
         }
-      } catch {
-        // Do not acknowledge a revocation that could not be durably
-        // committed; Stripe's retry can complete it later.
-        respond(res, 503, { received: false, error: 'PURCHASE_LEDGER_UNAVAILABLE' });
-      }
-      return true;
+        return true;
+      });
     }
     if (!FULFILLMENT_EVENT_TYPES.has(signedEvent.event.type)) {
       // Authentic Stripe event that can neither claim nor revoke a
@@ -138,47 +147,48 @@ export function createStripeWebhookRoute({ signingSecret, stripeApiKey, offers, 
       respond(res, 400, { received: false, error: 'CHECKOUT_REJECTED', reason: error.message });
       return true;
     }
-    let outcome;
-    try {
-      outcome = await ledger.record(purchase);
-    } catch {
-      // Do not acknowledge an order that could not be durably committed.
-      respond(res, 503, { received: false, error: 'PURCHASE_LEDGER_UNAVAILABLE' });
+    return withLedgerTurn(ledgerKey, async () => {
+      let outcome;
+      try {
+        outcome = await ledger.record(purchase);
+      } catch {
+        // Do not acknowledge an order that could not be durably committed.
+        respond(res, 503, { received: false, error: 'PURCHASE_LEDGER_UNAVAILABLE' });
+        return true;
+      }
+      // The reported status is the record's own: a redelivery after a
+      // refund reports 'revoked', never a resurrected 'pending'. Automated
+      // delivery is attempted only for the one durable record created for
+      // this checkout session; a duplicate webhook never sends twice.
+      const recordedStatus = outcome.revoked ? 'revoked' : outcome.row?.fulfillment?.status ?? 'pending';
+      if (purchase.fulfillmentMode !== 'automated' || outcome.duplicate || outcome.revoked) {
+        respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: outcome.duplicate,
+                            fulfillmentStatus: recordedStatus });
+        return true;
+      }
+      let delivery;
+      try {
+        delivery = await fulfillment.fulfill(purchase);
+      } catch {
+        respond(res, 503, { received: false, error: 'FULFILLMENT_UNAVAILABLE' });
+        return true;
+      }
+      if (delivery.status === 'delivered') {
+        respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: outcome.duplicate,
+                            fulfillmentStatus: 'delivered' });
+      } else if (delivery.status === 'in_progress') {
+        respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: true,
+                            fulfillmentStatus: 'delivery_in_progress' });
+      } else if (delivery.status === 'failed') {
+        // A transient sender failure is not acknowledged as complete;
+        // Stripe can retry the event and the delivery log permits a retry
+        // after its explicit failed record.
+        respond(res, 503, { received: false, error: 'FULFILLMENT_DELIVERY_FAILED' });
+      } else {
+        respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: outcome.duplicate,
+                            fulfillmentStatus: 'fulfillment_refused', fulfillmentReason: delivery.reason });
+      }
       return true;
-    }
-    // The reported status is the record's own: a redelivery after a
-    // refund reports 'revoked', never a resurrected 'pending'. Automated
-    // delivery is attempted only for the one durable record created for
-    // this checkout session; a duplicate webhook never sends twice.
-    const recordedStatus = outcome.row?.fulfillment?.status
-      ?? (outcome.revoked ? 'revoked' : 'pending');
-    if (purchase.fulfillmentMode !== 'automated' || outcome.duplicate || outcome.revoked) {
-      respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: outcome.duplicate,
-                          fulfillmentStatus: recordedStatus });
-      return true;
-    }
-    let delivery;
-    try {
-      delivery = await fulfillment.fulfill(purchase);
-    } catch {
-      respond(res, 503, { received: false, error: 'FULFILLMENT_UNAVAILABLE' });
-      return true;
-    }
-    if (delivery.status === 'delivered') {
-      respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: outcome.duplicate,
-                          fulfillmentStatus: 'delivered' });
-    } else if (delivery.status === 'in_progress') {
-      respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: true,
-                          fulfillmentStatus: 'delivery_in_progress' });
-    } else if (delivery.status === 'failed') {
-      // A transient sender failure is not acknowledged as complete;
-      // Stripe can retry the event and the delivery log permits a retry
-      // after its explicit failed record.
-      respond(res, 503, { received: false, error: 'FULFILLMENT_DELIVERY_FAILED' });
-    } else {
-      respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: outcome.duplicate,
-                          fulfillmentStatus: 'fulfillment_refused', fulfillmentReason: delivery.reason });
-    }
-    return true;
+    });
   };
 }
