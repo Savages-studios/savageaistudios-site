@@ -1,0 +1,68 @@
+.hero .lede { max-width: 55ch; margin-bottom: 0; }
+.hero { padding: clamp(2.25rem, 6vw, 4rem) 0; }
+
+.studio-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1rem, 3vw, 2rem);
+  align-items: start;
+}
+
+.studio-panel { min-width: 0; padding: clamp(1rem, 3vw, 1.65rem); }
+.studio-panel h2 { color: var(--lavender); font-size: 1.4rem; }
+.studio-panel p { margin-bottom: 1rem; }
+.studio-form, .studio-field, .studio-import { display: grid; gap: .42rem; }
+.studio-form { gap: .9rem; }
+.studio-import { margin-bottom: 1.2rem; }
+.studio-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.studio-field { margin-top: .65rem; }
+.studio-field small, .studio-hint { color: var(--muted); }
+.studio-form label, .studio-import label { font-weight: 650; }
+.studio-form fieldset {
+  padding: .55rem .75rem .85rem;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.studio-form legend { padding-inline: .35rem; color: var(--lavender); font-weight: 650; }
+.studio-form details { margin-top: .75rem; }
+.studio-form summary { cursor: pointer; color: var(--lavender); }
+
+.studio-panel input, .studio-panel textarea, .studio-panel select {
+  width: 100%;
+  min-width: 0;
+  padding: .5rem .58rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.studio-panel textarea { resize: vertical; }
+.studio-panel button {
+  align-self: start;
+  justify-self: start;
+  min-height: 2.75rem;
+  padding: .55rem .85rem;
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.studio-panel button:disabled {
+  opacity: .58;
+  cursor: default;
+  transform: none;
+}
+.studio-result { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }
+.studio-result dt { color: var(--lavender); font-weight: 650; }
+.studio-result dd { margin: 0 0 .55rem; overflow-wrap: anywhere; }
+.studio-result video { display: block; width: 100%; max-height: 24rem; background: var(--bg); }
+.studio-status { margin-top: .7rem !important; }
+.studio-status:empty { margin: 0 !important; }
+.studio-status[data-error] { color: var(--pink); }
+[hidden] { display: none !important; }
+
+@media (max-width: 48rem) { .studio-grid { grid-template-columns: 1fr; } }
+@media (max-width: 25rem) { .studio-pair { grid-template-columns: 1fr; } }

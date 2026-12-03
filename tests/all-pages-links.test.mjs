@@ -27,8 +27,19 @@ function allIds(file) {
   return ids.get(file);
 }
 
-test("all 64 HTML pages have working local href/src paths and hash targets",()=>{
-  assert.equal(pages.length,64,"Site page inventory changed—review coverage intentionally");
+const reviewPages = new Set([
+  "products/facturforge-pack/preview/index.html",
+  "products/forge-pilot/index.html",
+  "products/genesis-pilot/index.html",
+  "tools/first-light-review/index.html",
+  "tools/marketplace-workspaces/index.html",
+  "tools/moneyengine-review/index.html",
+  "tools/video-studio-review/index.html",
+]);
+
+test("all storefront and review pages have working local href/src paths and hash targets",()=>{
+  const storefrontPages=pages.filter(page=>!reviewPages.has(relative(root,page).split(sep).join("/")));
+  assert.equal(storefrontPages.length,64,"Site page inventory changed—review coverage intentionally");
   let inspected=0;
   for(const page of pages){
     const content=readFileSync(page,"utf8");

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Video Studio Review | Savage AI Studios</title>
+  <meta name="description" content="Prepare a Studio production brief and inspect a delivered master using local files.">
+  <link rel="icon" href="../../assets/master-mark.webp" type="image/webp">
+  <link rel="stylesheet" href="../../style.css">
+  <link rel="stylesheet" href="./review.css">
+  <script type="module" src="./review.mjs"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="../../">Savage AI Studios</a>
+      <nav aria-label="Primary"><a href="../../catalog/">Catalog</a></nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <p class="kicker">Savage Video Studio</p>
+        <h1>Brief and master review</h1>
+        <p class="lede">Prepare a production brief and verify that a returned master matches its Studio receipts. Files stay in this browser. Save your work before closing the page.</p>
+      </div>
+    </section>
+
+    <section class="section" aria-label="Video review workspace">
+      <div class="wrap studio-grid">
+        <article class="card studio-panel" aria-labelledby="brief-title">
+          <h2 id="brief-title">Production brief</h2>
+          <p>Export a brief for the Studio operator, or reopen one you saved earlier.</p>
+          <noscript><p>Enable JavaScript to prepare briefs and verify files locally.</p></noscript>
+          <div class="studio-import">
+            <label for="brief-file">Reopen brief JSON</label>
+            <input id="brief-file" type="file" accept=".json,application/json" disabled>
+            <button class="btn ghost" id="load-example" type="button" disabled>Fill with an example</button>
+          </div>
+          <form id="brief-form" class="studio-form">
+            <fieldset id="brief-fields" disabled>
+              <legend>Brief details</legend>
+              <div class="studio-field">
+                <label for="project-title">Project title</label>
+                <input id="project-title" name="title" required maxlength="100">
+              </div>
+              <div class="studio-field">
+                <label for="project-hook">First-shot hook</label>
+                <textarea id="project-hook" name="hook" required maxlength="400" rows="2"></textarea>
+              </div>
+              <div class="studio-pair">
+                <div class="studio-field">
+                  <label for="platform">Platform</label>
+                  <select id="platform" name="platform">
+                    <option value="youtube">YouTube</option>
+                    <option value="instagram">Instagram</option>
+                    <option value="x">X</option>
+                    <option value="reddit">Reddit</option>
+                    <option value="linkedin">LinkedIn</option>
+                  </select>
+                </div>
+                <div class="studio-field">
+                  <label for="aspect">Aspect ratio</label>
+                  <select id="aspect" name="aspectRatio">
+                    <option value="9:16">9:16</option>
+                    <option value="16:9">16:9</option>
+                    <option value="4:5">4:5</option>
+                  </select>
+                </div>
+              </div>
+              <div class="studio-field">
+                <label for="duration">Requested duration in seconds</label>
+                <input id="duration" name="durationSeconds" type="number" value="30" step="any" required>
+              </div>
+              <details>
+                <summary>Captions, beats, and evidence</summary>
+                <div class="studio-field">
+                  <label for="caption">Caption</label>
+                  <textarea id="caption" name="caption" maxlength="1200" rows="2" aria-describedby="caption-help"></textarea>
+                  <small id="caption-help">If left blank, Studio combines the title and hook.</small>
+                </div>
+                <div class="studio-field">
+                  <label for="beats">Scene beats, one per line</label>
+                  <textarea id="beats" name="sceneBeats" rows="3" maxlength="12024"></textarea>
+                </div>
+                <div class="studio-field">
+                  <label for="claim">Factual claim to substantiate</label>
+                  <textarea id="claim" name="proofClaim" rows="2" maxlength="800"></textarea>
+                </div>
+                <div class="studio-field">
+                  <label for="refs">Evidence references, one per line</label>
+                  <textarea id="refs" name="proofRefs" rows="2" maxlength="7224"></textarea>
+                </div>
+              </details>
+            </fieldset>
+            <button class="btn" id="prepare-brief" type="submit" disabled>Prepare brief</button>
+          </form>
+          <p id="brief-status" class="studio-status" role="status" aria-live="polite"></p>
+          <div id="brief-result" class="studio-result" hidden>
+            <dl>
+              <dt>Brief ID</dt><dd id="brief-id"></dd>
+              <dt>Caption in the brief</dt><dd id="brief-caption"></dd>
+            </dl>
+            <button class="btn ghost" id="download-brief" type="button">Download brief JSON</button>
+          </div>
+        </article>
+
+        <article class="card studio-panel" aria-labelledby="master-title">
+          <h2 id="master-title">Master handoff</h2>
+          <p>Choose the produced entry or CLI result, its companion battery receipt, and the delivered MP4. JSON files can be up to 512 KiB each and the MP4 up to 128 MiB.</p>
+          <form id="master-form" class="studio-form">
+            <fieldset id="master-fields" disabled>
+              <legend>Handoff files</legend>
+              <div class="studio-field">
+                <label for="entry-file">Produced entry or CLI result JSON</label>
+                <input id="entry-file" type="file" accept=".json,application/json" required>
+              </div>
+              <div class="studio-field">
+                <label for="battery-file">Standing-battery receipt JSON</label>
+                <input id="battery-file" type="file" accept=".json,application/json" required>
+              </div>
+              <div class="studio-field">
+                <label for="clip-file">Delivered master MP4</label>
+                <input id="clip-file" type="file" accept=".mp4,video/mp4" required>
+              </div>
+            </fieldset>
+            <button class="btn" id="check-master" type="submit" disabled>Verify handoff files</button>
+          </form>
+          <p id="master-status" class="studio-status" role="status" aria-live="polite">Prepare a brief to unlock handoff verification.</p>
+          <div id="master-result" class="studio-result" hidden>
+            <dl>
+              <dt>Renderer</dt><dd id="master-provider"></dd>
+              <dt>Battery and audio</dt><dd id="master-battery"></dd>
+              <dt>Requested and measured duration</dt><dd id="master-duration"></dd>
+              <dt>Verified MP4 SHA-256</dt><dd id="master-digest"></dd>
+            </dl>
+            <video id="master-preview" controls preload="metadata" playsinline aria-label="Verified local master"></video>
+            <p id="preview-status" class="studio-status" role="status" aria-live="polite"></p>
+            <p class="studio-hint">Hash checks establish that these files agree. Operator provenance, review and delivery approval are separate.</p>
+          </div>
+          <form id="review-form" class="studio-form studio-result" hidden>
+            <fieldset>
+              <legend>Local review disposition</legend>
+              <div class="studio-field">
+                <label for="decision">Disposition</label>
+                <select name="decision" id="decision">
+                  <option value="revision-requested">Request revision</option>
+                  <option value="ready-for-operator">Ready for operator approval</option>
+                </select>
+              </div>
+              <div class="studio-field">
+                <label for="review-notes">Review notes</label>
+                <textarea id="review-notes" name="notes" rows="2" maxlength="1600"></textarea>
+              </div>
+            </fieldset>
+            <button class="btn ghost" type="submit">Download review record</button>
+            <p id="review-status" class="studio-status" role="status" aria-live="polite"></p>
+          </form>
+        </article>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap footer-inner">
+      <span>&copy; 2026 Savage AI Studios</span>
+      <a href="../../legal.html">Legal</a>
+    </div>
+  </footer>
+</body>
+</html>
