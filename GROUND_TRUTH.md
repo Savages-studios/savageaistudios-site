@@ -1,5 +1,7 @@
 # savageaistudios-site — Ground Truth
 
+> **December 2 commerce correction.** `acct_1UDhFvCA21F1OObS` (`sa6ag9@ovmtruth.com`) is the only estate Stripe account. The owner declared the identifier in the November repoint nonexistent for the estate. Earlier registries and URL matches are dated rebuild pointers. Completion of every product requires a recorded customer walk after build and hardening, from discovery through canonical checkout, delivery and actual use. [Stripe account of record](https://github.com/Savages-studios/savages-assistants/blob/f37764baa36e549f355d97f2df6fe4f6e596589f/handoffs/STRIPE-CANONICAL-RECORD.md)
+
 **Last verified:** 2026-11-11 (Knights, fixes #101 + #102 session: API state re-read, tree materialized with every blob SHA-1 verified, suite and censuses run on the exact tree)
 **Canonical branch:** main @ `4efd64869a0ced6c4f9bf046b629e09417dba6d7` (this refresh lands on top of that head in its fix PR)
 
@@ -131,10 +133,10 @@ longer.
 
 Update this file after any significant repo change. No claims without verification.
 
-## Historical record (retained verbatim; each entry describes its own date)
+## Historical record (each entry describes its own date)
 
 
-**2026-11-04 merge wave:** site stack PRs #10–#16 landed on main in order (merges 15e7c95041→967235e6a2), then savage-marketplace PR #170. Published pages byte-identical: old→new delta = 25 files (24 added, package.json modified), **zero HTML files changed**; the 43 buy.stripe.com URLs on the live pages are unchanged (all old-account — replacing them is the Stripe live-rewire job, untouched by this wave).
+**2026-11-04 merge wave:** site stack PRs #10–#16 landed on main in order (merges 15e7c95041→967235e6a2), then savage-marketplace PR #170. Published pages byte-identical: old→new delta = 25 files (24 added, package.json modified), **zero HTML files changed**; the 43 recorded checkout URLs on the published pages were unchanged in this wave. These are dated routing observations.
 
 ## The fulfillment gap — stated precisely
 
@@ -180,9 +182,9 @@ Remaining gates are **independent security review, actual website webhook deploy
 
 ## 2026-11-05 update — Stripe repoint (PR #20) + catalog publishing (PR #22)
 
-- **PR #20 (Stripe repoint)** merged 2026-11-05 (main `cdaabc9b28b7`): every buy link on the site now points at the NEW Stripe account (`acct_1UYG8zCG8Je0vWdb`) per `~/workspace/stripe-rewire-2026-11-04/DOOR-REGISTRY.json` (76 live doors); the 43 old-account URLs recorded in the 2026-11-04 section above are gone. Five flagship doors (Faultline $499/$999, CEROS Report $999, MoneyEngine $79, Starr Signature Genome $299) are PUBLIC per Savage's 2026-11-05 ruling.
-- **PR #22 (catalog publishing)** merged 2026-11-05 (merge commit `7bb9e8dbe29e`; merged tree `897253261ed` byte-identical to the verified PR head tree; **111 blobs**, base 91 + 20 new): 19 new product pages under `products/<catalog-slug>/` for every previously pageless PUBLIC door (both Reversal doors, 3 gateway credit packs, 3 spec-ad tiers, FR-Invoice Bridge, both Faultline tiers, CEROS Report, MoneyEngine, Starr Signature Genome, Regulatory Delta Report, Regulatory Change Monitor, MCP Conformance Audit, Competitive Dominance Audit, coloring-books bundle) + `catalog/index.html` listing all **62 PUBLIC** products by family with their registry buy links. Test inventories updated (44→64 pages; 43→63 motion-checked). PARKED (12) and GATED (2) records carry no page and no listing, per the master catalog's own do-not-list marking (Founding $249 quoted-only; AgentPay license floor manual-only).
-- **Tights' verification of record (own runs on the exact tree):** suite **82/82** (`npm test`); all **62** distinct buy.stripe.com URLs on the site match DOOR-REGISTRY.json exactly by SKU; **zero** of the 44 old-account URLs present anywhere; catalog index carries exactly the 62 PUBLIC URLs once each; catalog↔registry cross-check zero disagreements across all 76 records.
+- **PR #20 (Stripe repoint)** merged 2026-11-05 (main `cdaabc9b28b7`). It replaced site links using the November 76-pointer registry. Its seller identity and claims of active payment routes were superseded by the December 2 account of record. Canonical identity, terms and buyer fulfillment require separate proof.
+- **PR #22 (catalog publishing)** merged 2026-11-05 (merge commit `7bb9e8dbe29e`; merged tree `897253261ed` byte-identical to the verified PR head tree; **111 blobs**, base 91 + 20 new): 19 new product pages under `products/<catalog-slug>/` for every previously pageless PUBLIC door (both Reversal doors, 3 gateway credit packs, 3 spec-ad tiers, FR-Invoice Bridge, both Faultline tiers, CEROS Report, MoneyEngine, Starr Signature Genome, Regulatory Delta Report, Regulatory Change Monitor, MCP Conformance Audit, Competitive Dominance Audit, coloring-books bundle) + `catalog/index.html` listing **62 public catalog entries** by family using the November pointer list. Test inventories updated (44→64 pages; 43→63 motion-checked). PARKED (12) and GATED (2) records carry no page and no listing, per the master catalog's own do-not-list marking (Founding $249 quoted-only; AgentPay license floor manual-only).
+- **Tights’s November verification:** the exact-tree suite passed **82/82**. The site recorded 62 distinct published checkout URLs and a matching 76-entry catalog cross-check against that historical pointer list. This proves the November source cross-check. Current canonical checkout, signed delivery and actual customer use require new evidence.
 - Known follow-ups (not done here): wire `catalog/` into site nav; refresh the now-stale FR-Invoice Bridge card copy on `work.html` (test-pinned); 24 pre-existing PUBLIC pages live at legacy short slugs rather than catalog slugs (the catalog index links to the pages that exist).
 
 ## 2026-11-05 update — PostHog analytics wired (PR #23)
