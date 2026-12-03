@@ -1,3 +1,4 @@
+import { isManualFixitTestOffer } from './fulfillment-manifest.mjs';
 /**
  * Site webhook adapter. Ported from:
  * sa6ag9/savage-marketplace/products/facturforge/src/stripe-webhook.ts
@@ -174,6 +175,9 @@ export function verifyPaidCheckout(rawBody, header, secret, offers,
     accountId: offer.accountId, livemode: offer.livemode,
     observedAt: new Date(observedAt * 1000).toISOString(),
     fulfillmentMode: offer.fulfillmentMode,
+    ...(isManualFixitTestOffer(offer) && paymentIntentId ? {
+      fixitTestCheckout: Object.freeze({ paymentLinkId: offer.paymentLinkId, priceId: offer.priceId })
+    } : {}),
     // Link hint only: the checkout session above is the fulfillment key
     // and the purchase identity; a payment intent never widens either.
     paymentIntentId

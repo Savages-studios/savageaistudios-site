@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
-import { mkdir, open, link, lstat, readdir, rename, unlink } from 'node:fs/promises';
+import { mkdir, open, link, lstat, readdir, rename, rmdir, unlink } from 'node:fs/promises';
 import { isAbsolute, join, parse, sep } from 'node:path';
+import { isManualFixitTestOffer } from './fulfillment-manifest.mjs';
 
 /**
  * A sale record contains personal information and controls a paid delivery.
@@ -9,7 +10,7 @@ import { isAbsolute, join, parse, sep } from 'node:path';
  * suggestion. Reject symlinks anywhere in the ledger path and refuse shared
  * directories before creating or reading a purchase.
  */
-async function assertPrivateLedgerPath(directory) {
+async function assertPrivateLedgerPath(directory, { create = true } = {}) {
   const root = parse(directory).root;
   const components = directory.slice(root.length).split(sep).filter(Boolean);
   const checkPath = async (allowMissing) => {
@@ -27,8 +28,10 @@ async function assertPrivateLedgerPath(directory) {
   };
   // Check BEFORE mkdir: recursive creation would otherwise traverse an
   // attacker-selected symlink and create private files in the wrong tree.
-  await checkPath(true);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
+  if (create) {
+    await checkPath(true);
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+  }
   await checkPath(false);
   const state = await lstat(directory);
   if (!state.isDirectory()) throw new Error('purchase ledger path must be a directory');
@@ -97,6 +100,7 @@ const PAYMENT_INTENT_PATTERN = /^pi_[A-Za-z0-9_]+$/;
 const CHARGE_ID_PATTERN = /^ch_[A-Za-z0-9_]+$/;
 const RECORD_NAME_PATTERN = /^[a-f0-9]{64}\.json$/;
 const CLAIM_NAME_PATTERN = /^[a-f0-9]{64}\.claim$/;
+const ORDER_REFERENCE_PATTERN = /^[a-f0-9]{64}$/;
 
 /**
  * The idempotency key for fulfillment is the Stripe Checkout session,
@@ -112,6 +116,17 @@ export function checkoutSessionClaimKey(livemode, sessionId) {
 
 function sha256Hex(value) {
   return createHash('sha256').update(value).digest('hex');
+}
+
+// Field order is part of the existing durable purchase binding.
+function purchaseBinding(purchase) {
+  return sha256Hex(JSON.stringify({
+    eventId: purchase.eventId, sessionId: purchase.sessionId,
+    customerEmail: purchase.customerEmail, sku: purchase.sku,
+    amountTotal: purchase.amountTotal, currency: purchase.currency,
+    accountId: purchase.accountId, livemode: purchase.livemode,
+    fulfillmentMode: purchase.fulfillmentMode
+  }));
 }
 
 function assertValidClaimShape(claim, claimKey, sessionId, livemode) {
@@ -157,11 +172,12 @@ function assertValidClaimShape(claim, claimKey, sessionId, livemode) {
  * fresh pending claim blocks as a duplicate-in-progress.
  */
 export class PurchaseLedger {
-  constructor(directory, { claimLeaseMs = 60_000 } = {}) {
+  constructor(directory, { claimLeaseMs = 60_000, trackFixitTestRefunds = false } = {}) {
     if (!isAbsolute(directory)) throw new Error('A private absolute purchase ledger directory is required');
     if (!Number.isSafeInteger(claimLeaseMs) || claimLeaseMs <= 0) throw new Error('invalid claim lease');
     this.directory = directory;
     this.claimLeaseMs = claimLeaseMs;
+    this.trackFixitTestRefunds = trackFixitTestRefunds;
   }
 
   /** Read a descriptor-verified JSON file, or return null when absent. */
@@ -179,6 +195,84 @@ export class PurchaseLedger {
 
   async #readClaimIfPresent(path) {
     return this.#readIfPresent(path, 'existing checkout session claim is unsafe or unreadable; refusing webhook acknowledgment');
+  }
+
+  #fixitIntentPath(paymentIntentId, suffix) {
+    return join(this.directory, `${sha256Hex(paymentIntentId)}.fixit-test-${suffix}`);
+  }
+
+  async #withFixitIntentTurn(paymentIntentId, work) {
+    const lock = this.#fixitIntentPath(paymentIntentId, 'lock');
+    try { await mkdir(lock, { mode: 0o700 }); }
+    catch (error) {
+      if (error.code === 'EEXIST') throw new Error('fixit_handoff_busy');
+      throw error;
+    }
+    try { return await work(); }
+    finally { await rmdir(lock); }
+  }
+
+  async #readFixitTestOrder(reference, offer) {
+    const claim = await this.#readClaimIfPresent(join(this.directory, `${reference}.claim`));
+    if (!claim || claim.livemode !== false || !claim.recordFile) return null;
+    const sessionId = claim.sessionId;
+    const claimKey = checkoutSessionClaimKey(false, sessionId);
+    assertValidClaimShape(claim, claimKey, sessionId, false);
+    if (!/^cs_test_[A-Za-z0-9_]+$/.test(sessionId ?? '') || sha256Hex(claimKey) !== reference
+        || claim.recordFile !== `${sha256Hex(claim.eventId)}.json`)
+      throw new Error('fixit_handoff_order_conflict');
+    const row = await this.#readRecordIfPresent(join(this.directory, claim.recordFile));
+    const sale = row?.sale;
+    const evidence = row?.fulfillment?.fixitTestCheckout;
+    if (!sale || !evidence || sale.sku !== offer.sku || sale.accountId !== offer.accountId
+        || evidence.paymentLinkId !== offer.paymentLinkId || evidence.priceId !== offer.priceId)
+      return null;
+    const purchase = {
+      eventId: claim.eventId, sessionId, customerEmail: sale.buyerEmail, sku: offer.sku,
+      amountTotal: offer.amountTotal, currency: offer.currency, accountId: offer.accountId,
+      livemode: false, fulfillmentMode: 'manual'
+    };
+    this.#assertReplayBinding(row, purchase, purchaseBinding(purchase));
+    const paymentIntentId = claim.paymentIntentId;
+    if (sale.checkoutSessionId !== sessionId || sale.providerEventId !== claim.eventId
+        || sale.livemode !== false || sale.amountTotal !== offer.amountTotal || sale.currency !== offer.currency
+        || row.fulfillment.sku !== offer.sku || row.fulfillment.method !== 'manual'
+        || row.fulfillment.sourceEventId !== claim.eventId || sale.paymentIntentId !== paymentIntentId
+        || !PAYMENT_INTENT_PATTERN.test(paymentIntentId ?? ''))
+      throw new Error('fixit_handoff_order_conflict');
+    const refund = await this.#readIfPresent(this.#fixitIntentPath(paymentIntentId, 'refund'),
+                                             'fixit_handoff_refund_evidence_invalid');
+    if (refund && (refund.paymentIntentId !== paymentIntentId || !EVENT_ID_PATTERN.test(refund.eventId ?? '')))
+      throw new Error('fixit_handoff_refund_evidence_invalid');
+    if (refund || claim.state === 'revoked' || row.fulfillment.status === 'revoked')
+      return { reference, status: 'revoked' };
+    if (claim.state !== 'fulfilled' || row.fulfillment.status !== 'pending') return null;
+    return { reference, status: 'pending', paymentIntentId };
+  }
+
+  async inspectFixitTestOrders(offer) {
+    if (!isManualFixitTestOffer(offer)) throw new Error('fixit_handoff_test_offer_required');
+    await assertPrivateLedgerPath(this.directory, { create: false });
+    const orders = [];
+    for (const filename of (await readdir(this.directory)).filter(name => CLAIM_NAME_PATTERN.test(name)).sort()) {
+      const order = await this.#readFixitTestOrder(filename.slice(0, -6), offer);
+      if (order) orders.push({ reference: order.reference, status: order.status });
+    }
+    return orders;
+  }
+
+  async withFixitTestOrder(reference, offer, packageOrder) {
+    if (!isManualFixitTestOffer(offer)) throw new Error('fixit_handoff_test_offer_required');
+    if (!ORDER_REFERENCE_PATTERN.test(reference ?? '')) throw new Error('fixit_handoff_invalid_reference');
+    await assertPrivateLedgerPath(this.directory, { create: false });
+    const initial = await this.#readFixitTestOrder(reference, offer);
+    if (initial?.status !== 'pending') throw new Error('fixit_handoff_order_unavailable');
+    return this.#withFixitIntentTurn(initial.paymentIntentId, async () => {
+      const current = await this.#readFixitTestOrder(reference, offer);
+      if (current?.status !== 'pending' || current.paymentIntentId !== initial.paymentIntentId)
+        throw new Error('fixit_handoff_order_unavailable');
+      return packageOrder();
+    });
   }
 
   /** Verify a stored event record is exactly the replay of this purchase. */
@@ -300,7 +394,8 @@ export class PurchaseLedger {
         sku: purchase.sku,
         status: 'pending',
         method: purchase.fulfillmentMode,
-        sourceEventId: purchase.eventId
+        sourceEventId: purchase.eventId,
+        ...(purchase.fixitTestCheckout ? { fixitTestCheckout: purchase.fixitTestCheckout } : {})
       }
     };
     const temp = await writeDurableTemp(this.directory, 'record', row);
@@ -387,14 +482,7 @@ export class PurchaseLedger {
     // time (Stripe re-signs retries) and the payment-intent link hint (the
     // session already binds the payment). This reproduces the binding of
     // records written before session idempotency existed.
-    const identity = {
-      eventId: effective.eventId, sessionId: effective.sessionId,
-      customerEmail: effective.customerEmail, sku: effective.sku,
-      amountTotal: effective.amountTotal, currency: effective.currency,
-      accountId: effective.accountId, livemode: effective.livemode,
-      fulfillmentMode: effective.fulfillmentMode
-    };
-    const binding = sha256Hex(JSON.stringify(identity));
+    const binding = purchaseBinding(effective);
     const recordFile = `${sha256Hex(effective.eventId)}.json`;
     const destination = join(this.directory, recordFile);
     const claimKey = checkoutSessionClaimKey(effective.livemode, sessionId);
@@ -521,6 +609,19 @@ export class PurchaseLedger {
       throw new Error('invalid refunded amount');
     await assertPrivateLedgerPath(this.directory);
 
+    if (!this.trackFixitTestRefunds || refund.livemode) return this.#revokeStoredRefund(refund);
+    return this.#withFixitIntentTurn(refund.paymentIntentId, async () => {
+      // Keep a stop record even when the signed refund arrives before checkout.
+      const path = this.#fixitIntentPath(refund.paymentIntentId, 'refund');
+      const temp = await writeDurableTemp(this.directory, 'fixit-refund', {
+        eventId: refund.eventId, paymentIntentId: refund.paymentIntentId
+      });
+      if (await publishExclusive(this.directory, temp, path)) await syncDirectory(this.directory);
+      return this.#revokeStoredRefund(refund);
+    });
+  }
+
+  async #revokeStoredRefund(refund) {
     const sessionId = await this.#findSessionForPaymentIntent(refund.paymentIntentId, refund.livemode);
     if (sessionId === null)
       return { matched: false, revoked: false, duplicate: false, claim: null, row: null };

@@ -1,5 +1,6 @@
 import { verifyPaidCheckout, verifySignedChargeRefund, verifySignedCheckoutEnvelope, verifySignedEventEnvelope, validateOfferCatalog, FULFILLMENT_EVENT_TYPES } from './stripe-verifier.mjs';
 import { PurchaseLedger } from './purchase-ledger.mjs';
+import { isManualFixitTestOffer } from './fulfillment-manifest.mjs';
 
 async function readRaw(req, max = 256 * 1024) {
   const chunks = [];
@@ -53,7 +54,7 @@ export function createStripeWebhookRoute({ signingSecret, stripeApiKey, offers, 
     throw new Error('Automatic fulfillment requires a configured fulfillment engine');
   if (fulfillment !== undefined && (!fulfillment || typeof fulfillment.fulfill !== 'function'))
     throw new Error('Invalid fulfillment engine');
-  const ledger = new PurchaseLedger(ledgerDirectory);
+  const ledger = new PurchaseLedger(ledgerDirectory, { trackFixitTestRefunds: catalog.some(isManualFixitTestOffer) });
   return async (req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
     if (pathname !== '/api/stripe/webhook') return false;
@@ -72,9 +73,8 @@ export function createStripeWebhookRoute({ signingSecret, stripeApiKey, offers, 
     if (signedEvent.event.type === 'charge.refunded') {
       // A verified refund revokes the entitlement its charge paid for.
       // The claim is resolved through the payment-intent link stored at
-      // checkout time; a refund that matches no stored purchase is
-      // acknowledged as unmatched and records nothing (no phantom
-      // revocation), so Stripe stops retrying it.
+      // checkout time. A Fixit test receiver also keeps a stop record
+      // when a verified refund arrives before its checkout.
       let refund;
       try {
         refund = verifySignedChargeRefund(raw, req.headers['stripe-signature'],
