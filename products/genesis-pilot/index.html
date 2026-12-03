@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="dark">
+  <title>Genesis Frame Preflight | Savage AI Studios</title>
+  <link rel="stylesheet" href="../../style.css">
+  <link rel="stylesheet" href="../../site-refresh.css">
+  <link rel="stylesheet" href="../../estate-candidate.css">
+  <link rel="stylesheet" href="./preflight.css">
+  <link rel="icon" type="image/webp" href="../../assets/master-mark.webp">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body class="refresh-v3 interior-refresh estate-candidate">
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="../../" aria-label="Savage AI Studios homepage">
+        <img class="brand-mark" src="../../assets/master-mark.webp" alt="" width="48" height="48">
+        <span>SAVAGE <strong>AI STUDIOS</strong></span>
+      </a>
+      <nav class="desktop-nav" aria-label="Primary navigation">
+        <a href="../../">Home</a><a href="../../work.html">Products &amp; Work</a><a href="../../studio.html">Creative Lab</a>
+      </nav>
+      <details class="mobile-menu">
+        <summary>Menu <span aria-hidden="true">☰</span></summary>
+        <nav aria-label="Mobile navigation">
+          <a href="../../">Home</a><a href="../../work.html">Products &amp; Work</a><a href="../../studio.html">Creative Lab</a>
+        </nav>
+      </details>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero genesis-hero">
+      <div class="wrap hero-inner">
+        <p class="kicker">Genesis · Review candidate</p>
+        <h1>Frame preflight</h1>
+        <p class="hero-sub">Check the order and dimensions of all eight frames, preview the clip, and export the input for Genesis tokenizer reconstruction.</p>
+      </div>
+    </section>
+
+    <section class="section genesis-workspace" aria-labelledby="workspace-heading">
+      <div class="wrap">
+        <h2 id="workspace-heading">Prepare a clip</h2>
+        <div class="genesis-grid">
+          <article class="card genesis-input">
+            <h3>Input frames</h3>
+            <p id="frame-rules">Choose eight PNG files at 64 × 64 pixels and up to 128 KiB each. Number filenames in playback order. The preview uses 8 frames per second.</p>
+            <div class="form-field">
+              <label for="frame-files">Select PNG frames</label>
+              <input id="frame-files" type="file" accept=".png,image/png" multiple aria-describedby="frame-rules frame-privacy">
+            </div>
+            <div class="cta-row">
+              <button type="button" id="load-sample" class="btn btn-primary">Try synthetic clip</button>
+              <button type="button" id="clear-clip" class="btn btn-outline" hidden>Clear clip</button>
+            </div>
+            <p id="frame-privacy">Processing takes place in this browser. The downloaded JSON contains the original PNG bytes, including any embedded metadata.</p>
+            <p id="frame-status" role="status"></p>
+            <p id="frame-error" role="alert" class="genesis-error"></p>
+            <noscript><p>Frame checking and export require JavaScript.</p></noscript>
+          </article>
+
+          <article class="card genesis-preview">
+            <h3>Clip preview</h3>
+            <div id="preview-empty" class="genesis-empty">
+              <p>Select frames or try the synthetic clip to see them here.</p>
+            </div>
+            <div id="preview-ready" hidden>
+              <figure>
+                <img id="frame-image" width="64" height="64" alt="">
+                <figcaption id="frame-caption"></figcaption>
+              </figure>
+              <div class="genesis-scrub">
+                <label for="frame-position">Preview frame</label>
+                <input id="frame-position" type="range" min="1" max="8" value="1">
+              </div>
+              <div class="cta-row">
+                <button type="button" id="download-request" class="btn btn-primary">Download request JSON</button>
+              </div>
+              <details id="order-details" class="genesis-order">
+                <summary>Frame order</summary>
+                <ol id="ordered-frames"></ol>
+              </details>
+            </div>
+          </article>
+        </div>
+
+        <article class="card genesis-limit">
+          <h3>Prompt-to-video unavailable</h3>
+          <p>This workspace prepares reconstruction input. It performs no model inference and sends no request to Genesis.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span>&copy; 2026 Savage AI Studios</span>
+      <a href="../../legal.html">Legal</a>
+    </div>
+  </footer>
+</body>
+</html>

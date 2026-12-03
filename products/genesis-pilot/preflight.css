@@ -1,0 +1,133 @@
+.estate-candidate .genesis-hero .hero-inner {
+  padding-block: clamp(2.6rem, 4.8vw, 4.4rem);
+}
+
+.estate-candidate .genesis-hero h1 {
+  max-width: none;
+}
+
+.estate-candidate .genesis-workspace {
+  padding-block: clamp(2rem, 4vw, 3.5rem);
+}
+
+.genesis-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+}
+
+.estate-candidate .genesis-grid .card {
+  min-width: 0;
+}
+
+.genesis-input .form-field,
+.genesis-input #frame-privacy {
+  margin-top: 1.1rem;
+}
+
+.genesis-input .cta-row,
+.genesis-preview .cta-row {
+  margin-top: 1rem;
+}
+
+.genesis-input input::file-selector-button {
+  padding: .45rem .65rem;
+  margin-inline-end: .5rem;
+  border: 1px solid var(--line);
+  border-radius: .25rem;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.genesis-input .btn,
+.genesis-preview .btn {
+  cursor: pointer;
+}
+
+.genesis-grid [hidden] {
+  display: none;
+}
+
+.genesis-grid #frame-status:not(:empty),
+.genesis-grid #frame-error:not(:empty) {
+  margin-top: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+.genesis-grid #frame-status {
+  color: var(--electric);
+}
+
+.genesis-grid .genesis-error {
+  color: var(--pink);
+}
+
+.estate-candidate .genesis-grid .genesis-error:empty {
+  display: block;
+  border: 0;
+  padding: 0;
+}
+
+.genesis-preview figure {
+  margin: 0;
+}
+
+.genesis-preview img,
+.genesis-empty {
+  display: grid;
+  place-items: center;
+  width: min(100%, 15rem);
+  aspect-ratio: 1;
+  margin-block: .85rem .55rem;
+  border: 1px solid var(--line);
+  border-radius: .25rem;
+  background: var(--bg);
+}
+
+.genesis-preview img {
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.genesis-empty p {
+  padding: 1rem;
+  text-align: center;
+}
+
+.genesis-preview figcaption {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+.genesis-scrub {
+  display: grid;
+  gap: .1rem;
+  margin-block: .6rem;
+}
+
+.genesis-scrub input {
+  width: min(100%, 15rem);
+  min-height: 2rem;
+  margin: 0;
+  accent-color: var(--electric);
+}
+
+.genesis-order {
+  margin-top: 1rem;
+}
+
+.genesis-order summary {
+  color: var(--electric);
+  cursor: pointer;
+  width: fit-content;
+}
+
+.genesis-order ol {
+  overflow-wrap: anywhere;
+}
+
+.estate-candidate .genesis-limit {
+  margin-top: 1rem;
+}
