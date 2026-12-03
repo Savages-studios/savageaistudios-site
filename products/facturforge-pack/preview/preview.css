@@ -1,0 +1,75 @@
+.facturforge-explorer:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.facturforge-explorer .form-field,
+.facturforge-explorer .btn {
+  margin-top: 1rem;
+}
+
+.facturforge-explorer details,
+.facturforge-provenance {
+  margin-top: 1rem;
+}
+
+.facturforge-explorer summary,
+#provenance summary {
+  cursor: pointer;
+  padding-block: .35rem;
+}
+
+.facturforge-example .facturforge-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .3rem .85rem;
+  font-size: 1rem;
+}
+
+.facturforge-selection strong,
+.facturforge-totals dd {
+  color: var(--text);
+}
+
+.facturforge-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr));
+  gap: .8rem 1rem;
+  padding: .9rem 0;
+  border-block: 1px solid var(--line);
+}
+
+.facturforge-totals dt,
+.facturforge-provenance dt {
+  color: var(--muted);
+  font-size: .9rem;
+}
+
+.facturforge-totals dd,
+.facturforge-provenance dd {
+  margin: 0;
+}
+
+.facturforge-provenance dd + dt {
+  margin-top: .75rem;
+}
+
+.facturforge-example code,
+.facturforge-provenance code {
+  overflow-wrap: anywhere;
+}
+
+.facturforge-example pre {
+  padding: .75rem;
+  background: var(--bg);
+  white-space: pre-wrap;
+}
+
+@media (max-width: 45rem) {
+  .facturforge-explorer:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

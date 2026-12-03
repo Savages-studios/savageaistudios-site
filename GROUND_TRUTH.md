@@ -1,5 +1,28 @@
 # savageaistudios-site — Ground Truth
 
+## December 2, 2026 · storefront UI review
+
+The production Pages deployment 8242781725 succeeded from `main` at
+`8453beb651c512fced2b6dc43d9b7b7eca0b2546`. All 64 tracked HTML files
+and five shared palette and motion assets matched the public host byte
+for byte. The local baseline passed `npm test` 218/218 on Node v24.22.3.
+
+All 64 live pages miss the current studio palette. The shared styles use
+copper, gold and blue-cyan. Review candidate pages opt into textured
+glass gunmetal, studio base `#101417` and seafoam `#67FFD6`, with
+review values `#C9A4FF` for secondary lavender and `#FF70C8` for
+highlights. That stylesheet is scoped to the candidate page classes.
+
+The UI wave provides separate browser-only candidates for Forge receipt
+integrity, Genesis frame preflight, and the synthetic FacturForge Pack
+index. This branch contains its named candidate. Candidates are scoped
+to local inspection or preparation and have no billing, credential or
+engine-call path. Existing November records below refer to their dated
+revision. Review receipts, screenshot hashes and pending release gates
+are filed for Tights in the studio coordination repository.
+
+## November 11, 2026 · verification snapshot
+
 **Last verified:** 2026-11-11 (Knights, fixes #101 + #102 session: API state re-read, tree materialized with every blob SHA-1 verified, suite and censuses run on the exact tree)
 **Canonical branch:** main @ `4efd64869a0ced6c4f9bf046b629e09417dba6d7` (this refresh lands on top of that head in its fix PR)
 

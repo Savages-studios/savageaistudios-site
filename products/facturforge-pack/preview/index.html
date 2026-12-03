@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="Browse the synthetic CII invoice examples in the FacturForge Pack release candidate.">
+  <title>FacturForge Pack preview | Savage AI Studios</title>
+  <link rel="stylesheet" href="../../../style.css">
+  <link rel="stylesheet" href="../../../site-refresh.css">
+  <link rel="stylesheet" href="../../../estate-candidate.css">
+  <link rel="stylesheet" href="preview.css">
+  <link rel="icon" type="image/webp" href="../../../assets/master-mark.webp">
+  <script type="module" src="preview.mjs"></script>
+</head>
+<body class="refresh-v3 interior-refresh estate-candidate">
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="../../../" aria-label="Savage AI Studios homepage">
+        <img class="brand-mark" src="../../../assets/master-mark.webp" alt="" width="1600" height="1600">
+        <span>SAVAGE <strong>AI STUDIOS</strong></span>
+      </a>
+      <a class="nav-cta" href="../../../work.html#software">Products &amp; Work <span aria-hidden="true">↗</span></a>
+      <details class="mobile-menu">
+        <summary>Menu <span aria-hidden="true">☰</span></summary>
+        <nav aria-label="Mobile navigation"><a href="../../../work.html#software">Products &amp; Work</a></nav>
+      </details>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="wrap hero-inner">
+        <p class="kicker">Release candidate preview</p>
+        <h1>FacturForge Pack</h1>
+        <p class="hero-sub">Inspect 100 synthetic Cross Industry Invoice XML examples across 10 business scenarios. Use the examples to evaluate test coverage before choosing fixture data for your invoice workflow.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#explore">Browse the examples <span aria-hidden="true">↓</span></a>
+          <a class="btn btn-outline" href="#provenance">View provenance</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="explore" aria-labelledby="explore-heading">
+      <div class="wrap">
+        <h2 id="explore-heading">Explore the candidate contents</h2>
+        <p class="lede">These fixtures use fictional parties, EUR amounts and a zero balance due. Keep them in test environments.</p>
+        <div class="facturforge-explorer" id="explorer" hidden>
+          <form class="card facturforge-filters">
+            <h3>Find an example</h3>
+            <div class="form-field">
+              <label for="scenario">Business scenario</label>
+              <select id="scenario">
+                <option value="">All scenarios</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="invoice-id">Filter by invoice ID</label>
+              <input id="invoice-id" type="search" placeholder="Example: 071" autocomplete="off" maxlength="32">
+            </div>
+            <p id="match-count" role="status"></p>
+            <div class="form-field">
+              <label for="invoice">Invoice example</label>
+              <select id="invoice"></select>
+            </div>
+            <button class="btn btn-outline" type="reset">Clear filters</button>
+          </form>
+
+          <section class="card facturforge-example" aria-labelledby="example-heading">
+            <h3 id="example-heading">Selected invoice</h3>
+            <p id="empty-state" hidden>Adjust the scenario or invoice ID to find an example.</p>
+            <div id="example-content">
+              <p class="facturforge-selection"><strong id="selected-id"></strong> <span id="selected-scenario"></span></p>
+              <dl class="facturforge-totals">
+                <div><dt>Line items</dt><dd id="line-count"></dd></div>
+                <div><dt>Net total</dt><dd id="net-total"></dd></div>
+                <div><dt>VAT total</dt><dd id="vat-total"></dd></div>
+                <div><dt>Gross total</dt><dd id="gross-total"></dd></div>
+                <div><dt>Amount due</dt><dd id="amount-due"></dd></div>
+              </dl>
+              <details>
+                <summary>CII amount fields</summary>
+                <p>Field excerpt from the selected fixture, with EUR amounts.</p>
+                <pre><code id="sample-xml"></code></pre>
+              </details>
+              <details>
+                <summary>Fixture SHA-256</summary>
+                <p><code id="fixture-digest"></code></p>
+              </details>
+            </div>
+          </section>
+        </div>
+        <p id="explorer-fallback">The candidate contains 10 examples each for analytics, design, software development, events, freight, maintenance, printing, repair, training and translation. Enable JavaScript to filter the inventory and inspect the amount fields.</p>
+      </div>
+    </section>
+
+    <section class="section" id="provenance" aria-labelledby="provenance-heading">
+      <div class="wrap narrow">
+        <h2 id="provenance-heading">Candidate provenance</h2>
+        <div class="card">
+          <h3>FacturForge Pack 100 v1.0.0-candidate.1</h3>
+          <p>Fixture summaries come from the candidate archive. Scope and release approval are pending. The preview publishes fixture metadata and amount excerpts only. It has no invoice upload, payment or submission workflow. Platform acceptance and formal conformance require separate validation.</p>
+          <details>
+            <summary>Archive SHA-256 and source revision</summary>
+            <dl class="facturforge-provenance">
+              <dt>Candidate archive SHA-256</dt>
+              <dd><code>c78ad8cd5b4f7311032a78ddf45fc0ef4ec8344c3b4dab74cd8424deb4925fb1</code></dd>
+              <dt>FacturForge engine 0.1.0 source commit</dt>
+              <dd><code>eed43b75e8e3c1a45255f47311e35543f8492bb5</code></dd>
+            </dl>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span>&copy; 2026 Savage AI Studios &mdash; San Francisco, CA</span>
+      <a href="../../../legal.html">Legal</a>
+    </div>
+  </footer>
+</body>
+</html>
