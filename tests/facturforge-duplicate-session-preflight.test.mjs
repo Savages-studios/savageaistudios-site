@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { PurchaseLedger } from '../api/purchase-ledger.mjs';
 import { FACTURFORGE_SKU, provisionPendingFacturForgeSales } from '../scripts/provision-facturforge-purchases.mjs';
 
-test('two signed events for one checkout session fail before any provider command or grant', async t => {
+test('legacy rows for one checkout session fail before any provider command or grant', async t => {
   const root = await mkdtemp(join(tmpdir(), 'facturforge-duplicate-preflight-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const paths = ['sales', 'markers', 'prepaid', 'delivery'].map(name => join(root, name));
@@ -25,10 +25,15 @@ test('two signed events for one checkout session fail before any provider comman
     accountId: offer.accountId, livemode: false,
     observedAt: '2026-11-06T00:00:00.000Z', fulfillmentMode: 'manual',
   };
-  const store = new PurchaseLedger(ledger);
+  // Stage two valid event rows as a pre-claim ledger would have stored them.
+  // Separate fixture writers let the current ledger's session guard stay active.
   for (const eventId of ['evt_checkout_complete', 'evt_async_payment_succeeded']) {
-    const result = await store.record({ ...purchase, eventId });
-    assert.equal(result.recorded, true);
+    const eventDirectory = join(root, eventId);
+    await mkdir(eventDirectory, { mode: 0o700 });
+    const { recorded, row } = await new PurchaseLedger(eventDirectory).record({ ...purchase, eventId });
+    assert.equal(recorded, true);
+    const filename = `${createHash('sha256').update(eventId).digest('hex')}.json`;
+    await writeFile(join(ledger, filename), JSON.stringify(row) + '\n', { mode: 0o600 });
   }
   const cli = join(root, 'must-not-execute.js');
   await writeFile(cli, 'process.exit(17);\n', { mode: 0o600 });
@@ -41,5 +46,7 @@ test('two signed events for one checkout session fail before any provider comman
   };
   await assert.rejects(provisionPendingFacturForgeSales(env), /duplicate_checkout_session_in_queue/);
   assert.deepEqual(await readdir(markers), []);
+  assert.deepEqual(await readdir(prepaid), []);
+  assert.deepEqual(await readdir(delivery), []);
   assert.equal((await readdir(ledger)).length, 2);
 });
