@@ -1,0 +1,28 @@
+.estate-candidate .hero-inner > .btn { margin-top: 1.6rem; }
+.estate-candidate .forge-inspector-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.estate-candidate .forge-file-card { min-width: 0; }
+.estate-candidate .forge-file-card h3,
+.estate-candidate .forge-results h3 { font-size: 1.22rem; }
+.estate-candidate .forge-file-card .form-field { margin: .85rem 0; }
+.estate-candidate .forge-file-card .form-field input { font-size: .95rem; }
+.estate-candidate .forge-file-card .form-field small {
+  display: block;
+  margin-top: .2rem;
+  color: var(--muted);
+}
+.estate-candidate .forge-file-card button { margin-top: .8rem; cursor: pointer; }
+.estate-candidate .forge-file-card button:disabled { cursor: default; opacity: .65; }
+.estate-candidate .forge-file-card .forge-downloads { margin-top: .95rem; }
+.estate-candidate .forge-results { margin-top: 1rem; overflow-wrap: anywhere; }
+.estate-candidate .forge-results dt { font-weight: 700; }
+.estate-candidate .forge-results dd { margin: 0 0 .7rem; }
+.estate-candidate .forge-results dd code { font-size: .85rem; }
+.estate-candidate .forge-results [data-state="error"] { font-weight: 700; }
+.estate-candidate .forge-scope { color: var(--muted); margin-bottom: 0; }
+@media (max-width: 740px) {
+  .estate-candidate .forge-inspector-grid { grid-template-columns: minmax(0, 1fr); }
+}

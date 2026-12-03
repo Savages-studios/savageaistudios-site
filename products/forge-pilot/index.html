@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Forge Receipt Inspector | Savage AI Studios</title>
+<meta name="description" content="Check a Forge receipt and matching output file locally.">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../site-refresh.css">
+<link rel="stylesheet" href="../../estate-candidate.css">
+<link rel="stylesheet" href="inspector.css">
+<link rel="icon" type="image/webp" href="../../assets/master-mark.webp">
+<script type="module" src="inspector.mjs"></script>
+</head>
+<body class="refresh-v3 interior-refresh estate-candidate">
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../../" aria-label="Savage AI Studios homepage"><img class="brand-mark" src="../../assets/master-mark.webp" alt="" width="1600" height="1600"><span>SAVAGE <strong>AI STUDIOS</strong></span></a>
+    <nav class="desktop-nav" aria-label="Primary navigation">
+      <a href="../../">Home</a>
+      <a href="../../work.html">Products &amp; Work</a>
+      <a href="../../studio.html">Creative Lab</a>
+    </nav>
+    <details class="mobile-menu">
+      <summary>Menu</summary>
+      <nav aria-label="Mobile navigation">
+        <a href="../../">Home</a>
+        <a href="../../work.html">Products &amp; Work</a>
+        <a href="../../studio.html">Creative Lab</a>
+      </nav>
+    </details>
+  </div>
+</header>
+
+<main id="main">
+  <section class="page-hero">
+    <div class="wrap hero-inner">
+      <p class="kicker">Forge pilot</p>
+      <h1>Verify a render handoff</h1>
+      <p class="hero-sub">Check that a Forge receipt is internally consistent and that its recorded SHA-256 matches the output file you received.</p>
+      <a class="btn btn-primary" href="#inspector">Open the receipt inspector <span aria-hidden="true">↘</span></a>
+    </div>
+  </section>
+
+  <section class="section" id="inspector" aria-labelledby="inspector-title" tabindex="-1">
+    <div class="wrap">
+      <h2 id="inspector-title">Receipt inspector</h2>
+      <p class="lede">Choose a receipt and its output, or verify a bundled synthetic sample. Selected files stay in this browser.</p>
+
+      <div class="forge-inspector-grid">
+        <form class="card forge-file-card" id="receipt-form" aria-labelledby="choose-files">
+          <h3 id="choose-files">Check your files</h3>
+          <div class="form-field">
+            <label for="receipt">Forge receipt JSON</label>
+            <input id="receipt" type="file" accept=".json,application/json" required aria-describedby="receipt-limit">
+            <small id="receipt-limit">Up to 64 KiB</small>
+          </div>
+          <div class="form-field">
+            <label for="output">Output file</label>
+            <input id="output" type="file" required aria-describedby="output-limit">
+            <small id="output-limit">Up to 128 MiB</small>
+          </div>
+          <button class="btn btn-primary" type="submit" id="check-files" disabled>Verify files</button>
+        </form>
+
+        <section class="card forge-file-card" aria-labelledby="sample-title">
+          <h3 id="sample-title">Try the bundled sample</h3>
+          <p>The sample pairs a synthetic output file with a receipt created by Forge’s receipt builder. It is an integrity test fixture.</p>
+          <button class="btn btn-outline" type="button" id="check-sample" disabled>Verify sample</button>
+          <p class="forge-downloads"><a href="sample-receipt.json" download>Download sample receipt</a><br><a href="sample-output.txt" download>Download sample output</a></p>
+        </section>
+      </div>
+
+      <section class="card forge-results" aria-labelledby="result-title">
+        <h3 id="result-title">Verification result</h3>
+        <p class="candidate-status" id="result-status" role="status" aria-atomic="true">The inspector needs JavaScript to calculate SHA-256. If this message persists, enable JavaScript or reload the page.</p>
+        <dl id="result-detail" hidden>
+          <div><dt>Job ID</dt><dd id="result-job"></dd></div>
+          <div><dt>Receipt SHA-256</dt><dd><code id="result-receipt"></code></dd></div>
+          <div><dt>Output SHA-256</dt><dd><code id="result-output"></code></dd></div>
+          <div><dt>Signature</dt><dd id="result-signature"></dd></div>
+        </dl>
+      </section>
+      <p class="forge-scope">A SHA-256 match establishes file integrity only. Authenticity requires checking the receipt’s Ed25519 signature against a trusted Forge public key.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap footer-inner">
+    <span>&copy; 2026 Savage AI Studios</span>
+    <a href="../../legal.html">Legal</a>
+  </div>
+</footer>
+</body>
+</html>

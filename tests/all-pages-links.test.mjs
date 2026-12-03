@@ -27,8 +27,16 @@ function allIds(file) {
   return ids.get(file);
 }
 
-test("all 64 HTML pages have working local href/src paths and hash targets",()=>{
-  assert.equal(pages.length,64,"Site page inventory changed—review coverage intentionally");
+// The three UI-wave candidates can be reviewed and merged independently.
+const reviewedCandidatePages=new Set([
+  "products/facturforge-pack/preview/index.html",
+  "products/forge-pilot/index.html",
+  "products/genesis-pilot/index.html",
+]);
+
+test("all tracked storefront pages and present candidates have working local links",()=>{
+  const catalogPages=pages.filter(page=>!reviewedCandidatePages.has(relative(root,page).split(sep).join("/")));
+  assert.equal(catalogPages.length,64,"Site page inventory changed—review coverage intentionally");
   let inspected=0;
   for(const page of pages){
     const content=readFileSync(page,"utf8");

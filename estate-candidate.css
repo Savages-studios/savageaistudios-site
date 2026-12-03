@@ -1,0 +1,185 @@
+/* Candidate surfaces reuse the studio's layout and override its legacy copper/cyan theme. */
+.refresh-v3.estate-candidate {
+  color-scheme: dark;
+  --bg: #101417;
+  --bg-alt: #191d24;
+  --panel: #222831;
+  --panel-hi: #2c3440;
+  --line: #737c8c;
+  --text: #f5f7fa;
+  --muted: #c1c8d3;
+  --seafoam: #67ffd6;
+  --lavender: #c9a4ff;
+  --pink: #ff70c8;
+  --accent: var(--seafoam);
+  --accent-hi: var(--lavender);
+  --electric: var(--seafoam);
+  --electric-dim: rgb(103 255 214 / 12%);
+  --grad: linear-gradient(100deg, var(--seafoam), var(--lavender));
+  --max: 1120px;
+  --metal-grain: repeating-linear-gradient(
+    112deg, rgb(248 250 255 / 2%) 0 1px, transparent 1px 4px
+  );
+  background-color: var(--bg);
+  background-image: var(--metal-grain);
+  color: var(--text);
+}
+
+.refresh-v3.estate-candidate .site-header {
+  background: rgb(16 20 23 / 91%);
+  border-color: rgb(193 200 211 / 28%);
+  backdrop-filter: blur(18px);
+}
+
+.refresh-v3.estate-candidate .header-inner {
+  min-height: 4.25rem;
+  flex-wrap: wrap;
+  gap: .5rem 1.5rem;
+}
+
+.refresh-v3.estate-candidate .brand-mark {
+  height: 1.75rem;
+  width: 1.75rem;
+  object-fit: contain;
+}
+
+.refresh-v3.estate-candidate nav a {
+  color: var(--muted);
+  margin: 0 1rem 0 0;
+}
+
+.refresh-v3.estate-candidate .page-hero {
+  background-image: var(--metal-grain),
+    radial-gradient(ellipse at 88% 5%, rgb(201 164 255 / 12%), transparent 55%),
+    linear-gradient(145deg, #28303a, #171b22 72%);
+  border-color: rgb(193 200 211 / 28%);
+}
+
+.refresh-v3.estate-candidate .page-hero::before {
+  background: none;
+}
+
+.refresh-v3.estate-candidate .page-hero .hero-inner {
+  padding-block: clamp(2.5rem, 6vw, 4.5rem);
+}
+
+.refresh-v3.estate-candidate .page-hero h1 {
+  max-width: 22ch;
+  font-size: clamp(2.5rem, 6vw, 4.75rem);
+  letter-spacing: -.045em;
+}
+
+.refresh-v3.estate-candidate .hero-sub,
+.refresh-v3.estate-candidate .section-lede,
+.refresh-v3.estate-candidate .lede,
+.refresh-v3.estate-candidate .card p {
+  color: var(--muted);
+}
+
+.refresh-v3.estate-candidate .section {
+  padding-block: clamp(2rem, 4.5vw, 3.75rem);
+  border-color: rgb(193 200 211 / 23%);
+}
+
+.refresh-v3.estate-candidate .section h2 {
+  max-width: none;
+  font-size: clamp(1.6rem, 3.5vw, 2.3rem);
+  letter-spacing: -.025em;
+}
+
+.refresh-v3.estate-candidate .card {
+  background-image: var(--metal-grain),
+    linear-gradient(150deg, rgb(55 64 77 / 90%), rgb(27 32 40 / 95%));
+  border: 1px solid rgb(193 200 211 / 34%);
+  border-radius: .45rem;
+  box-shadow: 0 .8rem 2rem rgb(0 0 0 / 17%);
+}
+
+.refresh-v3.estate-candidate .card h2,
+.refresh-v3.estate-candidate .card h3 {
+  color: var(--lavender);
+}
+
+.refresh-v3.estate-candidate .card:hover {
+  border-color: rgb(193 200 211 / 50%);
+}
+
+.refresh-v3.estate-candidate a:not(.brand, .btn, .skip-link, .nav-cta) {
+  color: var(--seafoam);
+  text-decoration-thickness: .08em;
+}
+
+.refresh-v3.estate-candidate :is(a, button, select, input, textarea, summary):focus-visible {
+  outline: 3px solid var(--pink);
+  outline-offset: 3px;
+}
+
+.refresh-v3.estate-candidate .btn {
+  min-height: 2.75rem;
+  border-radius: .3rem;
+  background: var(--seafoam);
+  color: #141b21;
+  font: inherit;
+  font-weight: 780;
+  cursor: pointer;
+}
+
+.refresh-v3.estate-candidate .btn:hover {
+  background: #a8ffe8;
+}
+
+.refresh-v3.estate-candidate .btn:is(.ghost, .btn-outline) {
+  background: transparent;
+  color: var(--lavender);
+  border: 1px solid var(--lavender);
+}
+
+.refresh-v3.estate-candidate .btn:is(.ghost, .btn-outline):hover {
+  background: rgb(201 164 255 / 12%);
+}
+
+.refresh-v3.estate-candidate .form-field :is(input, select, textarea) {
+  border-color: var(--line);
+  min-height: 2.75rem;
+  color: var(--text);
+}
+
+.refresh-v3.estate-candidate .form-field :is(input, select, textarea):focus-visible {
+  outline-color: var(--pink);
+}
+
+.estate-candidate .candidate-status,
+.estate-candidate [role="alert"] {
+  border-inline-start: .2rem solid var(--pink);
+  padding-inline-start: .85rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.estate-candidate [role="alert"]:empty {
+  display: none;
+}
+
+.estate-candidate [hidden] {
+  display: none !important;
+}
+
+.estate-candidate pre {
+  max-width: 100%;
+  overflow: auto;
+  color: var(--text);
+  background: #171b22;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: .3rem;
+}
+
+.estate-candidate :is(dt, dd, output, code) {
+  overflow-wrap: anywhere;
+}
+
+@media (forced-colors: active) {
+  .refresh-v3.estate-candidate :is(a, button, select, input, textarea, summary):focus-visible {
+    outline-color: Highlight;
+  }
+}

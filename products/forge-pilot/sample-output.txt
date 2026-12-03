@@ -1,0 +1,2 @@
+Savage Forge receipt inspector synthetic fixture.
+This output is a byte-integrity control and contains no rendered media.
