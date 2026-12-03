@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { buildCommercialFulfillmentPlan, dispatchCommercialFulfillment } from '../scripts/dispatch-commerce-fulfillment.mjs';
@@ -10,7 +11,7 @@ import { FACTURFORGE_SKU } from '../scripts/provision-facturforge-purchases.mjs'
 const row = (digit, sku, stage) => ({
   eventDigest: digit.repeat(64), purchaseBinding: digit.repeat(64), sku, stage,
 });
-const report = (entries) => ({
+const snapshot = (entries) => ({
   schema: 'savage.commercial.fulfillment.reconciliation.v1',
   count: entries.length, entries,
   counts: {
@@ -22,6 +23,11 @@ const report = (entries) => ({
   customerDeliveryVerified: false,
   bankSettlementVerified: false,
 });
+const withFingerprint = (snapshot) => ({
+  ...snapshot,
+  contentFingerprint: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'),
+});
+const report = (entries) => withFingerprint(snapshot(entries));
 
 test('empty real-contract plan does not claim revenue or trigger an adapter', () => {
   const plan = buildCommercialFulfillmentPlan(report([]));
@@ -59,25 +65,25 @@ test('duplicate sale digest cannot be counted or dispatched twice', () => {
   ])), /invalid_or_duplicate_reconciliation_entry/);
 });
 
-test('tampered reconciliation counts fail closed', () => {
-  const input = report([row('a', FACTURFORGE_SKU, 'queued_for_independent_provider_verification')]);
+test('fingerprinted reconciliation with mismatched counts fails closed', () => {
+  const input = snapshot([row('a', FACTURFORGE_SKU, 'queued_for_independent_provider_verification')]);
   input.counts.queuedForProviderVerification = 0;
-  assert.throws(() => buildCommercialFulfillmentPlan(input), /reconciliation_counts_mismatch/);
+  assert.throws(() => buildCommercialFulfillmentPlan(withFingerprint(input)), /reconciliation_counts_mismatch/);
 });
 
 test('reconciliation cannot assert independent customer or bank acceptance', () => {
-  const input = report([]);
+  const input = snapshot([]);
   input.customerDeliveryVerified = true;
-  assert.throws(() => buildCommercialFulfillmentPlan(input), /invalid_reconciliation_contract/);
+  assert.throws(() => buildCommercialFulfillmentPlan(withFingerprint(input)), /invalid_reconciliation_contract/);
   input.customerDeliveryVerified = false;
   input.independentlyVerifiedProviderPayment = true;
-  assert.throws(() => buildCommercialFulfillmentPlan(input), /invalid_reconciliation_contract/);
+  assert.throws(() => buildCommercialFulfillmentPlan(withFingerprint(input)), /invalid_reconciliation_contract/);
 });
 
 test('untrusted or malformed row fails before any external adapter', () => {
-  const input = report([row('a', FACTURFORGE_SKU, 'queued_for_independent_provider_verification')]);
+  const input = snapshot([row('a', FACTURFORGE_SKU, 'queued_for_independent_provider_verification')]);
   input.entries[0].eventDigest = '../escape';
-  assert.throws(() => buildCommercialFulfillmentPlan(input), /invalid_or_duplicate_reconciliation_entry/);
+  assert.throws(() => buildCommercialFulfillmentPlan(withFingerprint(input)), /invalid_or_duplicate_reconciliation_entry/);
 });
 
 test('operator CLI rejects unsupported arguments without touching provider', () => {
