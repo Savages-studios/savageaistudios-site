@@ -1,0 +1,84 @@
+.first-light-hero .hero-inner {
+  padding-block: clamp(3rem, 7vw, 6rem);
+}
+
+.refresh-v3 .first-light-workspace {
+  padding-block: clamp(2rem, 5vw, 4rem);
+}
+
+.first-light-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 1rem;
+}
+
+.first-light-grid .card {
+  min-width: 0;
+  padding: clamp(1.15rem, 3vw, 2rem);
+}
+
+.first-light-input {
+  margin-block-start: 1rem;
+}
+
+.first-light-input label {
+  display: block;
+  font-weight: 700;
+  margin-block-end: .35rem;
+}
+
+.first-light-input input {
+  max-width: 100%;
+  font: inherit;
+}
+
+.first-light-input ::file-selector-button {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: .3rem;
+  padding: .45rem .65rem;
+  font: inherit;
+  margin-inline-end: .55rem;
+}
+
+.first-light-workspace button:disabled {
+  opacity: .65;
+  cursor: default;
+}
+
+.first-light-error:not(:empty), .first-light-hold {
+  border-inline-start: .2rem solid var(--pink);
+  padding-inline-start: .75rem;
+}
+
+.first-light-output dl {
+  display: grid;
+  gap: .55rem;
+}
+
+.first-light-output dt {
+  font-weight: 700;
+  color: var(--lavender);
+}
+
+.first-light-output dd {
+  margin-inline-start: 0;
+  overflow-wrap: anywhere;
+}
+
+.first-light-output video {
+  display: block;
+  width: 100%;
+  max-height: 24rem;
+  background: var(--bg);
+  object-fit: contain;
+}
+
+.first-light-boundary {
+  margin-block-start: 1rem;
+}
+
+.first-light-boundary p + p {
+  margin-block-start: .65rem;
+}

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src blob:; base-uri 'none'; form-action 'none'">
+  <title>First Light Probe Review | Savage AI Studios</title>
+  <link rel="stylesheet" href="../../style.css">
+  <link rel="stylesheet" href="../../site-refresh.css">
+  <link rel="stylesheet" href="./review.css">
+  <link rel="icon" type="image/webp" href="../../assets/master-mark.webp">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body class="refresh-v3 interior-refresh">
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="../../" aria-label="Savage AI Studios homepage">
+        <img class="brand-mark" src="../../assets/master-mark.webp" alt="" width="48" height="48">
+        <span>SAVAGE <strong>AI STUDIOS</strong></span>
+      </a>
+      <nav class="desktop-nav" aria-label="Primary navigation">
+        <a href="../../">Home</a><a href="../../work.html">Products &amp; Work</a><a href="../../studio.html">Creative Lab</a>
+      </nav>
+      <details class="mobile-menu">
+        <summary>Menu <span aria-hidden="true">☰</span></summary>
+        <nav aria-label="Mobile navigation">
+          <a href="../../">Home</a><a href="../../work.html">Products &amp; Work</a><a href="../../studio.html">Creative Lab</a>
+        </nav>
+      </details>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero first-light-hero">
+      <div class="wrap hero-inner">
+        <p class="kicker">First Light · Operator review</p>
+        <h1>Review a First Light probe</h1>
+        <p class="hero-sub">Match a local inference receipt to its MP4, check the reported checkpoint pin, and preview the clip.</p>
+      </div>
+    </section>
+
+    <section class="section first-light-workspace" aria-labelledby="review-heading">
+      <div class="wrap">
+        <h2 id="review-heading">Check receipt and output</h2>
+        <div class="first-light-grid">
+          <article class="card">
+            <h3>Probe files</h3>
+            <p id="first-light-limits">Choose a First Light receipt JSON up to 64 KiB and its MP4 up to 64 MiB. Both files stay in this browser tab.</p>
+            <form id="probe-form" aria-describedby="first-light-limits">
+              <div class="first-light-input">
+                <label for="probe-receipt">Receipt JSON</label>
+                <input id="probe-receipt" type="file" accept=".json,application/json" required>
+              </div>
+              <div class="first-light-input">
+                <label for="probe-mp4">Probe MP4</label>
+                <input id="probe-mp4" type="file" accept=".mp4,video/mp4" required>
+              </div>
+              <div class="cta-row">
+                <button type="submit" id="review-files" class="btn btn-primary" disabled>Check files</button>
+                <button type="reset" class="btn btn-outline">Clear files</button>
+              </div>
+            </form>
+            <p id="probe-status" role="status" aria-atomic="true"></p>
+            <p id="probe-error" class="first-light-error" role="alert" aria-atomic="true"></p>
+            <noscript><p>Receipt review requires JavaScript for local SHA-256 checks.</p></noscript>
+          </article>
+
+          <article class="card first-light-output">
+            <h3>Review result</h3>
+            <p id="probe-empty">The preview is available after the selected MP4 matches the receipt.</p>
+            <div id="probe-result" hidden>
+              <p class="first-light-hold"><strong>Probe only</strong> · Production generation held</p>
+              <dl>
+                <div><dt>MP4 SHA-256</dt><dd><code id="mp4-sha"></code></dd></div>
+                <div><dt>Reported checkpoint pin</dt><dd><code id="checkpoint-sha"></code></dd></div>
+                <div><dt>Reported checkpoint step</dt><dd id="checkpoint-step"></dd></div>
+                <div><dt>Reported output</dt><dd id="output-geometry"></dd></div>
+              </dl>
+              <video id="probe-video" controls playsinline preload="metadata" aria-label="Selected First Light probe MP4"></video>
+              <p id="probe-preview-note"></p>
+            </div>
+          </article>
+        </div>
+        <article class="card first-light-boundary">
+          <h3>Release boundary</h3>
+          <p>First Light receipts describe a seeded, untrained DiT probe. Production generation is held pending a trained DiT, a qualified tokenizer and a complete output evidence run.</p>
+          <p>A hash match confirms the selected MP4 matches the supplied receipt. The checkpoint pin comparison checks two values in that receipt. Checkpoint custody, receipt authorship and decoded-pixel hashes require separate verification.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span>&copy; 2026 Savage AI Studios</span>
+      <a href="../../legal.html">Legal</a>
+    </div>
+  </footer>
+</body>
+</html>
