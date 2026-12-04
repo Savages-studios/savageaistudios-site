@@ -17,6 +17,13 @@ const pdf = (path, sha256, bytes) => Object.freeze({
   filename: path
 });
 
+export const FIXIT_SKU = 'COMM-20260908-MARKETPLACE-FIXIT-AND-THE-BIG-BRIDGE-COLORING-BOOK-9';
+
+export function isManualFixitTestOffer(offer) {
+  return offer?.sku === FIXIT_SKU && offer.livemode === false && offer.fulfillmentMode === 'manual'
+    && offer.amountTotal === 900 && offer.currency === 'usd';
+}
+
 export const COLORING_BOOK_FILES = Object.freeze({
   rain: pdf(
     'glitch-rain-book.pdf',
@@ -73,7 +80,7 @@ export const AUTOMATED_FULFILLMENT_MANIFEST = Object.freeze([
     deliverables: Object.freeze([COLORING_BOOK_FILES.moon])
   }),
   Object.freeze({
-    sku: 'COMM-20260908-MARKETPLACE-FIXIT-AND-THE-BIG-BRIDGE-COLORING-BOOK-9',
+    sku: FIXIT_SKU,
     productName: 'Fixit and the Big Bridge — Coloring Book',
     deliverables: Object.freeze([COLORING_BOOK_FILES.bridge])
   }),
