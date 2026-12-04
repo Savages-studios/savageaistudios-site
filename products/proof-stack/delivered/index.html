@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Proof Stack &mdash; Your Download &mdash; Savage AI Studios</title>
+<meta name="description" content="Proof Stack 1.0.0 delivery: download the bundle, check its SHA-256 against the hash shown before payment, and run the standalone verifier.">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../../../style.css">
+<link rel="stylesheet" href="../../../motion-universal.css">
+<link rel="icon" type="image/webp" href="../../../assets/master-mark.webp">
+<meta property="og:image" content="https://savageaistudios.com/assets/master-mark.webp">
+<script>
+    !function(t,e){var o,n,p,r;e.__SV||(window.posthog && window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}p||((p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",p.onerror=function(){p=null},(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r));var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],Object.defineProperty(u,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e}}),Object.defineProperty(u.people,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(){return u.toString(1)+".people (stub)"}}),o="uh dh fh ph yh init Gh Qh Bh Hh Yh tc Vh Xh Nh ad ld ud hd dd vd capture getExtension Jh mr Uh Wh calculateEventProperties pd register register_once register_for_session unregister unregister_for_session qh md getFeatureFlag getFeatureFlagPayload getFeatureFlagResult getAllFeatureFlags isFeatureEnabled reloadFeatureFlags updateFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSurveysLoaded onSessionId getSurveys getActiveMatchingSurveys onActiveMatchingSurveysChanged renderSurvey displaySurvey cancelPendingSurvey canRenderSurvey canRenderSurveyAsync wd identify setPersonProperties unsetPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags reset kd shutdown setIdentity clearIdentity get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException addExceptionStep captureLog startExceptionAutocapture stopExceptionAutocapture loadToolbar get_property getSessionProperty yd sd createPersonProfile setInternalOrTestUser bd kh opt_in_capturing opt_out_capturing wh has_opted_in_capturing has_opted_out_capturing get_explicit_consent_status is_capturing clear_opt_in_capturing ed debug ec Fs getPageViewId captureTraceFeedback captureTraceMetric Oh".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+    posthog.init('phc_BGcDHpQHmhGxtS8R49cnQ4XUrAjbgbYmUBajjRC4GQhD', {
+        api_host: 'https://us.i.posthog.com',
+        defaults: '2026-05-30',
+        person_profiles: 'identified_only', // or 'always' to create profiles for anonymous users as well
+    })
+</script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../../../"><img class="brand-mark" src="../../../assets/master-mark.webp" alt="" width="1600" height="1600"> SAVAGE&nbsp;AI&nbsp;STUDIOS</a>
+    <nav aria-label="Primary">
+      <a href="../../../catalog/">Catalog</a>
+      <a href="../../../contact.html">Contact</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="wrap">
+      <p class="kicker">Audits &amp; Proof</p>
+      <h1>Your Proof Stack is ready</h1>
+      <p class="lede">Payment confirmed. Your bundle is one download away &mdash; and you do not have to trust this page to know the bytes are right: the archive&rsquo;s SHA-256 was printed on the Stripe checkout page, in the product description, before you paid. Check your download against it.</p>
+      <p class="note">Order reference: <span id="order-ref">(shown on your Stripe receipt)</span></p>
+      <p class="price-row"><a class="buy-btn" href="../../../downloads/proof-stack-1.0.0.zip" download>Download proof-stack-1.0.0.zip</a></p>
+      <p class="note">proof-stack-1.0.0.zip &middot; 263 files &middot; 22,715,830 bytes &middot; one-time purchase, yours to keep.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <h2>1 &mdash; Check the download</h2>
+      <p>The SHA-256 of the archive, exactly as it appeared on the checkout page before payment:</p>
+      <p><code>d63e80ce29d4010c83bbdd7962d737ef3952e809e822f56bb8349640fca77588</code></p>
+      <ul>
+        <li>macOS: <code>shasum -a 256 proof-stack-1.0.0.zip</code></li>
+        <li>Linux: <code>sha256sum proof-stack-1.0.0.zip</code></li>
+        <li>Windows: <code>certutil -hashfile proof-stack-1.0.0.zip SHA256</code></li>
+      </ul>
+      <p>If the value your machine prints differs, do not use the file &mdash; download it again. A matching hash proves these are the exact bytes that were sealed at packaging time.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <h2>2 &mdash; Verify the seal</h2>
+      <p>Unzip the archive, then run the standalone verifier on the worked example inside it. The verifier is standard-library-only Python and imports nothing from the software that issued the records &mdash; it recomputes every seal from the bytes in front of it:</p>
+      <p><code>cd proof-stack-1.0.0<br>python3 verifier/verify_certificate.py examples/demo.certificate.json examples/demo.wav examples/demo.perceptual-qc-verdict.json</code></p>
+      <p>Expected result: <code>VERIFIED_UNSIGNED</code> &mdash; ten checks, zero failures. Change one byte of the demo artifact and run it again: the verifier refuses, naming the failed check. That refusal is the product working.</p>
+      <p class="note">The honest caveat, where it belongs: Proof Stack certificates are <strong>hash-sealed, not signed</strong>. A seal proves a record and its artifact have not changed since issuance, and anyone can recompute it. No key attests to who issued it, and we do not market it as a signature.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <h2>Support</h2>
+      <!-- Support-path slot: BLOCKED-ON-SUPPORT-PATH (register G16). The estate
+           support-path artifact is NOT ESTABLISHED; no monitored address is
+           named anywhere in the estate record, so none is printed here. Fill
+           this section the day the artifact exists. -->
+      <p>Keep your Stripe receipt &mdash; it names this purchase, its amount, and its order reference. A monitored support address for this product has not been published yet; this page will carry it the day it is established.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap footer-inner">
+    <span>&copy; 2026 Savage AI Studios &mdash; San Francisco, CA</span>
+    <span class="foot-note"><a href="../../../legal.html">Legal</a></span>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var ref = new URLSearchParams(location.search).get('session');
+    if (ref) document.getElementById('order-ref').textContent = ref;
+  })();
+</script>
+<script src="../../../motion-universal.js" defer></script>
+</body>
+</html>
