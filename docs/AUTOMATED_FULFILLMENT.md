@@ -103,3 +103,29 @@ python3 /path/to/glitch-books-private/tools/verify_fulfillment.py \
 The Node tests use locally signed Stripe-shaped fixtures, a capture
 sender, and an injected fetch double. They make no Stripe calls, charge
 no card, and send no email.
+
+## Read-only restore check
+
+With writers stopped, capture a checkpoint from the known-good purchase ledger
+and its corresponding delivery journal. Keep that checkpoint independently of
+the restore target. Verify an isolated, quiescent restored pair against it.
+
+```sh
+umask 077
+node scripts/verify-automated-delivery-restore.mjs checkpoint \
+  /absolute/source/ledger /absolute/source/ledger/delivery-log > /absolute/held/checkpoint.json
+node scripts/verify-automated-delivery-restore.mjs verify \
+  /absolute/restored/ledger /absolute/restored/ledger/delivery-log /absolute/held/checkpoint.json
+```
+
+Use the corresponding separate journal directory if `SAVAGE_DELIVERY_LOG_DIR`
+was set. The check verifies the restored bytes of committed purchase `.json`
+and `.claim` records and the current `delivery-log.jsonl`, including its hash
+chain. An absent journal fails, as does a valid but older journal or ledger.
+The read-only CLI reports counts and fingerprints and exits nonzero on a
+failed check. The supplied checkpoint determines which point in time is proven.
+
+This check covers the two local state stores. Buyer receipt, provider state,
+deployment filesystem permissions, and a restart through the actual runtime
+need their own evidence. A checkpoint made from the restored copy alone cannot
+establish backup completeness.
