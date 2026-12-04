@@ -36,7 +36,7 @@ export async function verifyCrossRepoOfflineContract(env = process.env) {
       || dirname(resolve(invoiceFixturePath)) !== resolve(dirname(modulePath), '../fixtures'))
     fail('compiled_marketplace_modules_required');
   // Actual Marketplace compiled code and its transitive dependencies must exist.
-  const { FacturForgePrepaidStore, FACTURFORGE_PACK } =
+  const { FacturForgePrepaidStore, FACTURFORGE_PACK, facturforgePackPaymentLink } =
     await import(pathToFileURL(resolve(modulePath)).href);
   const { generateInvoice } = await import(pathToFileURL(resolve(invoiceModulePath)).href);
   const invoice = JSON.parse(await readFile(invoiceFixturePath, 'utf8'));
@@ -57,7 +57,7 @@ export async function verifyCrossRepoOfflineContract(env = process.env) {
     const receipt = {
       provider: 'stripe', accountId, livemode: false, checkoutSessionId,
       customerEmail: buyerEmail, paymentStatus: 'paid',
-      sku: FACTURFORGE_PACK.sku, paymentLink: FACTURFORGE_PACK.paymentLink,
+      sku: FACTURFORGE_PACK.sku, paymentLink: facturforgePackPaymentLink(false),
       amountTotal: FACTURFORGE_PACK.amountTotal,
       currency: FACTURFORGE_PACK.currency, quantity: 1,
       verification: {
