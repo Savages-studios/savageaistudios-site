@@ -47,7 +47,10 @@ async function readSafeReplay(path) {
         (process.platform !== 'win32' && ((state.mode & 0o077) !== 0 ||
           state.uid !== process.getuid())))
       throw new Error('unsafe existing purchase ledger record');
-    return JSON.parse(await handle.readFile('utf8'));
+    const record = JSON.parse(await handle.readFile('utf8'));
+    if (!record || typeof record !== 'object' || Array.isArray(record))
+      throw new Error('purchase ledger record must be a JSON object');
+    return record;
   } finally {
     await handle.close();
   }
@@ -93,6 +96,7 @@ async function publishReplace(directory, temp, destination) {
 }
 
 const EVENT_ID_PATTERN = /^evt_[A-Za-z0-9_]+$/;
+const ACCOUNT_ID_PATTERN = /^acct_[A-Za-z0-9_]+$/;
 const PAYMENT_INTENT_PATTERN = /^pi_[A-Za-z0-9_]+$/;
 const CHARGE_ID_PATTERN = /^ch_[A-Za-z0-9_]+$/;
 const RECORD_NAME_PATTERN = /^[a-f0-9]{64}\.json$/;
@@ -114,6 +118,59 @@ function sha256Hex(value) {
   return createHash('sha256').update(value).digest('hex');
 }
 
+function refundFields(refund) {
+  const observed = Date.parse(refund.observedAt ?? '');
+  const revokedAtMs = Number.isSafeInteger(observed) && observed > 0 ? observed : Date.now();
+  return {
+    revocationEventId: refund.eventId,
+    revocationReason: 'charge.refunded',
+    revocationChargeId: refund.chargeId ?? null,
+    revocationAmountRefunded: refund.amountRefunded ?? null,
+    revokedAt: new Date(revokedAtMs).toISOString(), revokedAtMs
+  };
+}
+
+function revokedRecord(row, claim) {
+  return {
+    ...row,
+    fulfillment: { ...row.fulfillment, status: 'revoked' },
+    revocation: {
+      reason: claim.revocationReason,
+      eventId: claim.revocationEventId,
+      chargeId: claim.revocationChargeId ?? null,
+      paymentIntentId: claim.paymentIntentId ?? null,
+      amountRefunded: claim.revocationAmountRefunded ?? null,
+      revokedAt: claim.revokedAt
+    }
+  };
+}
+
+function completedClaim(claim, recordFile, row) {
+  const completed = {
+    ...claim, state: 'fulfilled', recordFile,
+    accountId: claim.accountId ?? row.sale?.accountId,
+    paymentIntentId: claim.paymentIntentId ?? row.sale?.paymentIntentId ?? null
+  };
+  if (row.fulfillment?.status !== 'revoked') return completed;
+  const refund = row.revocation;
+  const revoked = {
+    ...completed, state: 'revoked',
+    paymentIntentId: refund?.paymentIntentId ?? null,
+    revocationReason: refund?.reason, revocationEventId: refund?.eventId,
+    revocationChargeId: refund?.chargeId, revocationAmountRefunded: refund?.amountRefunded,
+    revokedAt: refund?.revokedAt, revokedAtMs: Date.parse(refund?.revokedAt)
+  };
+  assertValidClaimShape(revoked, claim.claimKey, claim.sessionId, claim.livemode);
+  return revoked;
+}
+
+function recordOutcome(row, recorded = false) {
+  return {
+    recorded, duplicate: !recorded, row,
+    ...(row.fulfillment?.status === 'revoked' ? { revoked: true } : {})
+  };
+}
+
 function assertValidClaimShape(claim, claimKey, sessionId, livemode) {
   const corrupt = () => {
     throw new Error('conflicting or corrupt checkout session claim; refusing webhook acknowledgment');
@@ -121,6 +178,7 @@ function assertValidClaimShape(claim, claimKey, sessionId, livemode) {
   if (!claim || typeof claim !== 'object' || Array.isArray(claim)) corrupt();
   if (claim.schemaVersion !== 2 || claim.kind !== 'checkout-session-claim') corrupt();
   if (claim.claimKey !== claimKey || claim.sessionId !== sessionId || claim.livemode !== livemode) corrupt();
+  if (claim.accountId !== undefined && !ACCOUNT_ID_PATTERN.test(claim.accountId)) corrupt();
   if (claim.state !== 'pending' && claim.state !== 'fulfilled' && claim.state !== 'revoked') corrupt();
   if (claim.state === 'revoked') {
     // A revocation is a state transition on the original claim, never a
@@ -157,11 +215,14 @@ function assertValidClaimShape(claim, claimKey, sessionId, livemode) {
  * fresh pending claim blocks as a duplicate-in-progress.
  */
 export class PurchaseLedger {
-  constructor(directory, { claimLeaseMs = 60_000 } = {}) {
+  constructor(directory, { claimLeaseMs = 60_000, accountId } = {}) {
     if (!isAbsolute(directory)) throw new Error('A private absolute purchase ledger directory is required');
     if (!Number.isSafeInteger(claimLeaseMs) || claimLeaseMs <= 0) throw new Error('invalid claim lease');
     this.directory = directory;
     this.claimLeaseMs = claimLeaseMs;
+    // Pending claims written before account IDs were stored can only be
+    // matched when the receiver has an explicit, single-account binding.
+    this.accountId = accountId;
   }
 
   /** Read a descriptor-verified JSON file, or return null when absent. */
@@ -181,6 +242,45 @@ export class PurchaseLedger {
     return this.#readIfPresent(path, 'existing checkout session claim is unsafe or unreadable; refusing webhook acknowledgment');
   }
 
+  #refundPath({ accountId, livemode, paymentIntentId }) {
+    return join(this.directory, `${sha256Hex(JSON.stringify([accountId, livemode, paymentIntentId]))}.refund`);
+  }
+
+  async #readDeferredRefund(scope) {
+    const marker = await this.#readIfPresent(this.#refundPath(scope), 'unsafe or unreadable deferred refund');
+    if (!marker) return null;
+    if (marker.schemaVersion !== 1 || marker.kind !== 'deferred-charge-refund'
+        || marker.accountId !== scope.accountId || marker.livemode !== scope.livemode
+        || marker.paymentIntentId !== scope.paymentIntentId
+        || !EVENT_ID_PATTERN.test(marker.eventId ?? '')
+        || (marker.chargeId !== null && !CHARGE_ID_PATTERN.test(marker.chargeId ?? ''))
+        || (marker.amountRefunded !== null
+            && (!Number.isSafeInteger(marker.amountRefunded) || marker.amountRefunded < 0))
+        || typeof marker.observedAt !== 'string' || !(Date.parse(marker.observedAt) > 0))
+      throw new Error('conflicting or corrupt deferred refund');
+    return marker;
+  }
+
+  async #deferRefund(refund) {
+    const existing = await this.#readDeferredRefund(refund);
+    if (existing) {
+      await syncDirectory(this.directory);
+      return false;
+    }
+    const { accountId, livemode, paymentIntentId, eventId, chargeId, amountRefunded } = refund;
+    const marker = {
+      schemaVersion: 1, kind: 'deferred-charge-refund', accountId, livemode, paymentIntentId,
+      eventId, chargeId: chargeId ?? null, amountRefunded: amountRefunded ?? null,
+      observedAt: refundFields(refund).revokedAt
+    };
+    const temp = await writeDurableTemp(this.directory, 'refund', marker);
+    const recorded = await publishExclusive(this.directory, temp, this.#refundPath(refund));
+    if (!recorded && !(await this.#readDeferredRefund(refund)))
+      throw new Error('missing deferred refund after exclusive publish');
+    await syncDirectory(this.directory);
+    return recorded;
+  }
+
   /** Verify a stored event record is exactly the replay of this purchase. */
   #assertReplayBinding(existing, purchase, binding) {
     if (existing.schemaVersion !== 1 || existing.eventId !== purchase.eventId
@@ -188,11 +288,11 @@ export class PurchaseLedger {
       throw new Error('conflicting or corrupt replay for this Stripe event ID');
   }
 
-  #newClaim({ claimKey, sessionId, livemode, eventId, paymentIntentId, state, recordFile }) {
+  #newClaim({ claimKey, sessionId, accountId, livemode, eventId, paymentIntentId, state, recordFile }) {
     const now = Date.now();
     return {
       schemaVersion: 2, kind: 'checkout-session-claim',
-      claimKey, sessionId, livemode,
+      claimKey, sessionId, accountId, livemode,
       state, leaseId: randomBytes(16).toString('hex'),
       claimedAt: new Date(now).toISOString(), claimedAtMs: now,
       eventId, recordFile: recordFile ?? null,
@@ -200,18 +300,18 @@ export class PurchaseLedger {
     };
   }
 
-  /** Flip a claim to fulfilled, pointing at the durable event record file. */
-  async #fulfillClaim(claimPath, claim, recordFile) {
-    const fulfilled = { ...claim, state: 'fulfilled', recordFile };
-    const temp = await writeDurableTemp(this.directory, 'claim', fulfilled);
+  /** Point the claim at the durable event row without reopening a revoked sale. */
+  async #finishClaim(claimPath, claim, recordFile, row) {
+    const completed = completedClaim(claim, recordFile, row);
+    const temp = await writeDurableTemp(this.directory, 'claim', completed);
     await publishReplace(this.directory, temp, claimPath);
     await syncDirectory(this.directory);
-    return fulfilled;
+    return completed;
   }
 
   /** Create the fulfilled claim for a session that already has a record. */
-  async #adoptExistingRecord(claimPath, context, recordFile) {
-    const claim = this.#newClaim({ ...context, state: 'fulfilled', recordFile });
+  async #adoptExistingRecord(claimPath, context, recordFile, row) {
+    const claim = completedClaim(this.#newClaim(context), recordFile, row);
     const temp = await writeDurableTemp(this.directory, 'claim', claim);
     const created = await publishExclusive(this.directory, temp, claimPath);
     if (created) { await syncDirectory(this.directory); return claim; }
@@ -227,14 +327,14 @@ export class PurchaseLedger {
    * any unreadable record file fails closed, because it cannot be proven
    * not to belong to this session.
    */
-  async #findLegacyRecord(sessionId, livemode) {
+  async #findLegacyRecord(sessionId, accountId, livemode) {
     let names;
     try { names = await readdir(this.directory); }
     catch (error) { if (error.code === 'ENOENT') return null; throw error; }
     for (const name of names.filter((entry) => RECORD_NAME_PATTERN.test(entry)).sort()) {
       const row = await this.#readRecordIfPresent(join(this.directory, name));
       if (row?.schemaVersion === 1 && row.sale?.checkoutSessionId === sessionId
-        && row.sale?.livemode === livemode)
+        && row.sale.accountId === accountId && row.sale.livemode === livemode)
         return { row, recordFile: name };
     }
     return null;
@@ -246,7 +346,7 @@ export class PurchaseLedger {
    * Returns null when no stored link exists. A payment intent linked to
    * two different sessions is a conflict and fails closed.
    */
-  async #findSessionForPaymentIntent(paymentIntentId, livemode) {
+  async #findSessionForPaymentIntent(paymentIntentId, accountId, livemode) {
     if (!PAYMENT_INTENT_PATTERN.test(paymentIntentId ?? '')) throw new Error('invalid payment intent ID');
     const sessions = new Set();
     let names;
@@ -254,13 +354,24 @@ export class PurchaseLedger {
     catch (error) { if (error.code === 'ENOENT') names = []; else throw error; }
     for (const name of names.filter((entry) => RECORD_NAME_PATTERN.test(entry)).sort()) {
       const row = await this.#readRecordIfPresent(join(this.directory, name));
-      if (row?.sale?.paymentIntentId === paymentIntentId && typeof row.sale?.checkoutSessionId === 'string')
+      if (row?.sale?.paymentIntentId === paymentIntentId && row.sale.accountId === accountId
+          && row.sale.livemode === livemode && typeof row.sale.checkoutSessionId === 'string')
         sessions.add(row.sale.checkoutSessionId);
     }
     for (const name of names.filter((entry) => CLAIM_NAME_PATTERN.test(entry)).sort()) {
       const claim = await this.#readClaimIfPresent(join(this.directory, name));
-      if (claim?.paymentIntentId === paymentIntentId && typeof claim.sessionId === 'string')
-        sessions.add(claim.sessionId);
+      if (claim?.paymentIntentId !== paymentIntentId || claim.livemode !== livemode
+          || typeof claim.sessionId !== 'string') continue;
+      assertValidClaimShape(claim, checkoutSessionClaimKey(livemode, claim.sessionId), claim.sessionId, livemode);
+      let claimedAccount = claim.accountId;
+      if (claimedAccount === undefined) {
+        // An existing sale identifies its account more reliably than the
+        // current receiver configuration for a pre-upgrade claim.
+        const file = claim.recordFile ?? `${sha256Hex(claim.eventId)}.json`;
+        const row = await this.#readRecordIfPresent(join(this.directory, file));
+        claimedAccount = row ? row.sale?.accountId : claim.state === 'pending' ? this.accountId : undefined;
+      }
+      if (claimedAccount === accountId) sessions.add(claim.sessionId);
     }
     if (sessions.size > 1) throw new Error('conflicting payment intent link: multiple checkout sessions');
     if (sessions.size === 0) return null;
@@ -274,15 +385,19 @@ export class PurchaseLedger {
    * Resolve a payment intent to its checkout session; an unresolvable
    * link fails closed (used where a purchase cannot proceed without it).
    */
-  async #resolveSessionForPaymentIntent(paymentIntentId, livemode) {
-    const sessionId = await this.#findSessionForPaymentIntent(paymentIntentId, livemode);
+  async #resolveSessionForPaymentIntent(paymentIntentId, accountId, livemode) {
+    const sessionId = await this.#findSessionForPaymentIntent(paymentIntentId, accountId, livemode);
     if (sessionId === null) throw new Error('unresolvable payment intent: no stored checkout session link');
     return sessionId;
   }
 
   /** Commit the event record for a claim this call owns, then fulfill it. */
   async #commitRecord({ purchase, binding, destination, recordFile, claimPath, claim }) {
-    const row = {
+    const paymentIntentId = claim.paymentIntentId ?? purchase.paymentIntentId;
+    const deferred = paymentIntentId
+      ? await this.#readDeferredRefund({ ...purchase, paymentIntentId })
+      : null;
+    let row = {
       schemaVersion: 1, eventId: purchase.eventId, purchaseBinding: binding,
       sale: {
         checkoutSessionId: purchase.sessionId,
@@ -294,7 +409,7 @@ export class PurchaseLedger {
         livemode: purchase.livemode,
         providerEventId: purchase.eventId,
         purchasedAt: purchase.observedAt,
-        ...(purchase.paymentIntentId ? { paymentIntentId: purchase.paymentIntentId } : {})
+        ...(paymentIntentId ? { paymentIntentId } : {})
       },
       fulfillment: {
         sku: purchase.sku,
@@ -303,6 +418,9 @@ export class PurchaseLedger {
         sourceEventId: purchase.eventId
       }
     };
+    // Publish the late checkout as revoked on its first write. Queue readers
+    // must never see an actionable sale for a previously refunded payment.
+    if (deferred) row = revokedRecord(row, { paymentIntentId, ...refundFields(deferred) });
     const temp = await writeDurableTemp(this.directory, 'record', row);
     const created = await publishExclusive(this.directory, temp, destination);
     if (!created) {
@@ -310,31 +428,32 @@ export class PurchaseLedger {
       const existing = await this.#readRecordIfPresent(destination);
       if (!existing) throw new Error('existing purchase ledger is unsafe or unreadable; refusing webhook acknowledgment');
       this.#assertReplayBinding(existing, purchase, binding);
-      await this.#fulfillClaim(claimPath, claim, recordFile);
-      return { recorded: false, duplicate: true, row: existing };
+      await this.#finishClaim(claimPath, claim, recordFile, existing);
+      return recordOutcome(existing);
     }
     await syncDirectory(this.directory);
-    await this.#fulfillClaim(claimPath, claim, recordFile);
-    return { recorded: true, duplicate: false, row };
+    await this.#finishClaim(claimPath, claim, recordFile, row);
+    return recordOutcome(row, true);
   }
 
   /** Handle an already-existing claim for this session. */
   async #handleExistingClaim(claim, context) {
     const { purchase, claimPath } = context;
     assertValidClaimShape(claim, context.claimKey, context.sessionId, context.livemode);
+    if (claim.accountId !== undefined && claim.accountId !== context.accountId)
+      throw new Error('conflicting checkout session claim: account mismatch');
     if (claim.state === 'fulfilled') {
       const row = await this.#readRecordIfPresent(join(this.directory, claim.recordFile));
-      if (!row || row.sale?.checkoutSessionId !== context.sessionId || row.sale?.livemode !== context.livemode)
+      if (!row || row.sale?.checkoutSessionId !== context.sessionId || row.sale?.livemode !== context.livemode
+          || row.sale.accountId !== context.accountId)
         throw new Error('conflicting or corrupt checkout session claim; refusing webhook acknowledgment');
-      return { recorded: false, duplicate: true, row };
+      return (await this.#applyDeferredRefund(context, claim, row, claim.recordFile)) ?? recordOutcome(row);
     }
     if (claim.state === 'revoked') {
       // Revocation is terminal for the session: no later delivery may
       // create or resurrect a fulfillment for it. The claim's durable
       // record (when one was committed) stands as the evidence.
-      const row = typeof claim.recordFile === 'string'
-        ? await this.#readRecordIfPresent(join(this.directory, claim.recordFile))
-        : null;
+      const row = await this.#markRecordRevoked(claim);
       return { recorded: false, duplicate: true, revoked: true, row };
     }
     // Pending claim. The claiming event's own record may already be durable
@@ -342,10 +461,13 @@ export class PurchaseLedger {
     const crashedFile = `${sha256Hex(claim.eventId)}.json`;
     const crashedRow = await this.#readRecordIfPresent(join(this.directory, crashedFile));
     if (crashedRow) {
-      if (crashedRow.sale?.checkoutSessionId !== context.sessionId || crashedRow.sale?.livemode !== context.livemode)
+      if (crashedRow.sale?.checkoutSessionId !== context.sessionId || crashedRow.sale?.livemode !== context.livemode
+          || crashedRow.sale.accountId !== context.accountId)
         throw new Error('conflicting or corrupt checkout session claim; refusing webhook acknowledgment');
-      await this.#fulfillClaim(claimPath, claim, crashedFile);
-      return { recorded: false, duplicate: true, row: crashedRow };
+      const revoked = await this.#applyDeferredRefund(context, claim, crashedRow, crashedFile);
+      if (revoked) return revoked;
+      await this.#finishClaim(claimPath, claim, crashedFile, crashedRow);
+      return recordOutcome(crashedRow);
     }
     const fresh = Date.now() - claim.claimedAtMs <= this.claimLeaseMs;
     if (fresh && claim.eventId !== purchase.eventId) {
@@ -356,7 +478,10 @@ export class PurchaseLedger {
     }
     // Stale claim (or this event's own abandoned claim): take over the
     // lease and commit this purchase as the session's one fulfillment.
-    const takeover = this.#newClaim({ ...context, state: 'pending', recordFile: null });
+    const takeover = this.#newClaim({
+      ...context, state: 'pending', recordFile: null,
+      paymentIntentId: claim.paymentIntentId ?? context.paymentIntentId
+    });
     const temp = await writeDurableTemp(this.directory, 'claim', takeover);
     await publishReplace(this.directory, temp, claimPath);
     await syncDirectory(this.directory);
@@ -376,7 +501,9 @@ export class PurchaseLedger {
     const sessionPattern = purchase.livemode ? /^cs_live_[A-Za-z0-9_]+$/ : /^cs_test_[A-Za-z0-9_]+$/;
     if (typeof sessionId !== 'string' || !sessionPattern.test(sessionId)) {
       if (purchase.paymentIntentId) {
-        sessionId = await this.#resolveSessionForPaymentIntent(purchase.paymentIntentId, purchase.livemode);
+        sessionId = await this.#resolveSessionForPaymentIntent(
+          purchase.paymentIntentId, purchase.accountId, purchase.livemode
+        );
       } else {
         throw new Error('invalid checkout session ID');
       }
@@ -401,7 +528,7 @@ export class PurchaseLedger {
     const claimPath = join(this.directory, `${sha256Hex(claimKey)}.claim`);
     const context = {
       purchase: effective, binding, claimKey, sessionId,
-      livemode: effective.livemode, claimPath,
+      accountId: effective.accountId, livemode: effective.livemode, claimPath,
       eventId: effective.eventId, paymentIntentId: effective.paymentIntentId ?? null,
       destination, recordFile
     };
@@ -413,32 +540,41 @@ export class PurchaseLedger {
       this.#assertReplayBinding(prior, effective, binding);
       const claim = await this.#readClaimIfPresent(claimPath);
       if (!claim) {
-        await this.#adoptExistingRecord(claimPath, context, recordFile);
+        const revoked = await this.#applyDeferredRefund(context, null, prior, recordFile);
+        if (revoked) return revoked;
+        await this.#adoptExistingRecord(claimPath, context, recordFile, prior);
       } else {
         assertValidClaimShape(claim, claimKey, sessionId, effective.livemode);
+        if (claim.accountId !== undefined && claim.accountId !== effective.accountId)
+          throw new Error('conflicting checkout session claim: account mismatch');
+        if (claim.state !== 'pending' && claim.state !== 'revoked' && claim.recordFile !== recordFile)
+          throw new Error('conflicting or corrupt checkout session claim; refusing webhook acknowledgment');
+        const revoked = await this.#applyDeferredRefund(context, claim, prior, recordFile);
+        if (revoked) return revoked;
         if (claim.state === 'pending') {
-          await this.#fulfillClaim(claimPath, claim, recordFile);
+          await this.#finishClaim(claimPath, claim, recordFile, prior);
         } else if (claim.state === 'revoked') {
           // This session was revoked (possibly while its claim was still
           // pending, so its recordFile may be null). The durable record
           // stands as evidence; the entitlement stays revoked and this
           // redelivery changes nothing.
-          return { recorded: false, duplicate: true, revoked: true, row: prior };
-        } else if (claim.recordFile !== recordFile) {
-          throw new Error('conflicting or corrupt checkout session claim; refusing webhook acknowledgment');
+          const row = await this.#markRecordRevoked(claim);
+          return { recorded: false, duplicate: true, revoked: true, row };
         }
       }
-      return { recorded: false, duplicate: true, row: prior };
+      return recordOutcome(prior);
     }
 
     const claim = await this.#readClaimIfPresent(claimPath);
     if (claim) return this.#handleExistingClaim(claim, context);
 
     // No claim: reconcile sessions recorded before session idempotency.
-    const legacy = await this.#findLegacyRecord(sessionId, effective.livemode);
+    const legacy = await this.#findLegacyRecord(sessionId, effective.accountId, effective.livemode);
     if (legacy) {
-      await this.#adoptExistingRecord(claimPath, context, legacy.recordFile);
-      return { recorded: false, duplicate: true, row: legacy.row };
+      const revoked = await this.#applyDeferredRefund(context, null, legacy.row, legacy.recordFile);
+      if (revoked) return revoked;
+      await this.#adoptExistingRecord(claimPath, context, legacy.recordFile, legacy.row);
+      return recordOutcome(legacy.row);
     }
 
     // Claim the session atomically before writing any fulfillment record.
@@ -475,25 +611,47 @@ export class PurchaseLedger {
       if (row) recordFile = candidate;
     }
     if (!row) return null;
-    if (row.sale?.checkoutSessionId !== claim.sessionId || row.sale?.livemode !== claim.livemode)
+    if (row.sale?.checkoutSessionId !== claim.sessionId || row.sale?.livemode !== claim.livemode
+        || (claim.accountId !== undefined && row.sale.accountId !== claim.accountId))
       throw new Error('conflicting or corrupt checkout session claim; refusing webhook acknowledgment');
     if (row.fulfillment?.status === 'revoked' && row.revocation) return row;
-    const marked = {
-      ...row,
-      fulfillment: { ...row.fulfillment, status: 'revoked' },
-      revocation: {
-        reason: claim.revocationReason,
-        eventId: claim.revocationEventId,
-        chargeId: claim.revocationChargeId ?? null,
-        paymentIntentId: claim.paymentIntentId ?? null,
-        amountRefunded: claim.revocationAmountRefunded ?? null,
-        revokedAt: claim.revokedAt
-      }
-    };
+    const marked = revokedRecord(row, claim);
     const temp = await writeDurableTemp(this.directory, 'record', marked);
     await publishReplace(this.directory, temp, join(this.directory, recordFile));
     await syncDirectory(this.directory);
     return marked;
+  }
+
+  /** A replay can first supply the PaymentIntent for an older sale. */
+  async #applyDeferredRefund(context, claim, row, recordFile) {
+    if (!context.paymentIntentId || row.sale?.paymentIntentId || row.fulfillment?.status === 'revoked'
+        || claim?.state === 'revoked') return null;
+    const refund = await this.#readDeferredRefund(context);
+    if (!refund) return null;
+    if (claim?.paymentIntentId != null && claim.paymentIntentId !== refund.paymentIntentId)
+      throw new Error('conflicting payment intent link: claim mismatch');
+    const owner = claim ?? this.#newClaim({ ...context, eventId: row.eventId });
+    const outcome = await this.#revokeClaim(context.claimPath, { ...owner, recordFile }, refund);
+    return recordOutcome(outcome.row);
+  }
+
+  async #revokeClaim(claimPath, claim, refund) {
+    const recordFile = claim.recordFile ?? `${sha256Hex(claim.eventId)}.json`;
+    const row = await this.#readRecordIfPresent(join(this.directory, recordFile));
+    if (claim.recordFile && !row) throw new Error('matched checkout record is unavailable');
+    if (row && (row.sale?.accountId !== refund.accountId || row.sale?.livemode !== refund.livemode
+        || row.sale?.checkoutSessionId !== claim.sessionId))
+      throw new Error('conflicting payment intent link: checkout record scope mismatch');
+    const revoked = {
+      ...claim, state: 'revoked', accountId: refund.accountId,
+      recordFile: row ? recordFile : claim.recordFile,
+      paymentIntentId: refund.paymentIntentId,
+      ...refundFields(refund)
+    };
+    const temp = await writeDurableTemp(this.directory, 'claim', revoked);
+    await publishReplace(this.directory, temp, claimPath);
+    await syncDirectory(this.directory);
+    return { matched: true, revoked: true, duplicate: false, claim: revoked, row: await this.#markRecordRevoked(revoked) };
   }
 
   /**
@@ -502,9 +660,8 @@ export class PurchaseLedger {
    * link stored at checkout time (the claim's link hint and the sale
    * row's paymentIntentId) — the same links record() resolves in
    * reverse. Outcomes:
-   *   matched:false            — no stored link/claim for this payment
-   *                              intent; nothing is written (no phantom
-   *                              revocation) and the caller acknowledges.
+   *   matched:false            — no stored checkout for this payment intent;
+   *                              retain the refund without creating a sale.
    *   revoked:true             — this refund transitioned the claim.
    *   duplicate:true           — the claim was already revoked; the
    *                              FIRST revocation stands unchanged.
@@ -513,6 +670,7 @@ export class PurchaseLedger {
    */
   async revokeForRefund(refund) {
     if (!EVENT_ID_PATTERN.test(refund?.eventId ?? '')) throw new Error('invalid event ID');
+    if (!ACCOUNT_ID_PATTERN.test(refund?.accountId ?? '')) throw new Error('invalid account ID');
     if (!PAYMENT_INTENT_PATTERN.test(refund?.paymentIntentId ?? '')) throw new Error('invalid payment intent ID');
     if (typeof refund?.livemode !== 'boolean') throw new Error('invalid livemode');
     if (refund?.chargeId != null && !CHARGE_ID_PATTERN.test(refund.chargeId)) throw new Error('invalid charge ID');
@@ -521,9 +679,13 @@ export class PurchaseLedger {
       throw new Error('invalid refunded amount');
     await assertPrivateLedgerPath(this.directory);
 
-    const sessionId = await this.#findSessionForPaymentIntent(refund.paymentIntentId, refund.livemode);
-    if (sessionId === null)
-      return { matched: false, revoked: false, duplicate: false, claim: null, row: null };
+    const sessionId = await this.#findSessionForPaymentIntent(
+      refund.paymentIntentId, refund.accountId, refund.livemode
+    );
+    if (sessionId === null) {
+      const recorded = await this.#deferRefund(refund);
+      return { matched: false, recorded, revoked: false, duplicate: !recorded, claim: null, row: null };
+    }
 
     const claimKey = checkoutSessionClaimKey(refund.livemode, sessionId);
     const claimPath = join(this.directory, `${sha256Hex(claimKey)}.claim`);
@@ -531,18 +693,21 @@ export class PurchaseLedger {
     if (!claim) {
       // Sessions recorded before session claims existed have a record
       // but no claim. Adopt that record into a claim so the revocation
-      // has a durable home; without any record there is nothing to
-      // revoke and the refund is simply unmatched.
-      const legacy = await this.#findLegacyRecord(sessionId, refund.livemode);
+      // has a durable home. A missing matched record needs investigation.
+      const legacy = await this.#findLegacyRecord(sessionId, refund.accountId, refund.livemode);
       if (!legacy)
-        return { matched: false, revoked: false, duplicate: false, claim: null, row: null };
+        throw new Error('conflicting payment intent link: checkout record is unavailable');
       claim = this.#newClaim({
-        claimKey, sessionId, livemode: refund.livemode,
+        claimKey, sessionId, accountId: refund.accountId, livemode: refund.livemode,
         eventId: legacy.row.eventId, paymentIntentId: refund.paymentIntentId,
         state: 'fulfilled', recordFile: legacy.recordFile
       });
     } else {
       assertValidClaimShape(claim, claimKey, sessionId, refund.livemode);
+      if (claim.accountId !== undefined && claim.accountId !== refund.accountId)
+        throw new Error('conflicting payment intent link: account mismatch');
+      if (claim.paymentIntentId != null && claim.paymentIntentId !== refund.paymentIntentId)
+        throw new Error('conflicting payment intent link: claim mismatch');
     }
 
     if (claim.state === 'revoked') {
@@ -550,20 +715,6 @@ export class PurchaseLedger {
       return { matched: true, revoked: false, duplicate: true, claim, row };
     }
 
-    const parsedObserved = Date.parse(refund.observedAt ?? '');
-    const revokedAtMs = Number.isSafeInteger(parsedObserved) && parsedObserved > 0
-      ? parsedObserved : Date.now();
-    const revoked = {
-      ...claim, state: 'revoked',
-      revokedAt: new Date(revokedAtMs).toISOString(), revokedAtMs,
-      revocationEventId: refund.eventId, revocationReason: 'charge.refunded',
-      revocationChargeId: refund.chargeId ?? null,
-      revocationAmountRefunded: refund.amountRefunded ?? null
-    };
-    const temp = await writeDurableTemp(this.directory, 'claim', revoked);
-    await publishReplace(this.directory, temp, claimPath);
-    await syncDirectory(this.directory);
-    const row = await this.#markRecordRevoked(revoked);
-    return { matched: true, revoked: true, duplicate: false, claim: revoked, row };
+    return this.#revokeClaim(claimPath, claim, refund);
   }
 }

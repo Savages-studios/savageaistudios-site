@@ -125,7 +125,7 @@ export function verifySignedChargeRefund(rawBody, header, secret, offers,
   return Object.freeze({
     eventId, chargeId, paymentIntentId,
     amountRefunded: charge.amount_refunded ?? null,
-    livemode: offer.livemode,
+    accountId: account, livemode: offer.livemode,
     observedAt: new Date(observedAt * 1000).toISOString()
   });
 }
