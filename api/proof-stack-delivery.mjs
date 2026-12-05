@@ -26,6 +26,7 @@ export const CHALLENGE_MAX_ATTEMPTS = 5;
 export const CHALLENGE_MAX_SENDS_PER_HOUR = 5;
 export const CHALLENGE_RESEND_MIN_MS = 30 * 1000;
 export const BUYER_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+export const BUYER_SESSION_IDLE_MS = 2 * 60 * 60 * 1000;
 export const GRANT_TTL_SECONDS = 300;
 export const LOOKUP_TTL_MS = 30 * 60 * 1000;
 
@@ -64,17 +65,19 @@ export function evaluateReversals({ charge, refunds, disputes, amountTotal }) {
     else if (refund.status === 'pending' || refund.status === 'requires_action') refundInFlight = true;
   }
   for (const dispute of disputes ?? []) {
-    if (dispute.status === 'lost') return { state: 'revoked', reasons: ['dispute_lost'] };
+    if (dispute.status === 'lost') return { state: 'revoked', reasons: ['dispute_lost'], refundedSucceeded };
     if (OPEN_DISPUTE_STATUSES.has(dispute.status)) reasons.push('dispute_open');
   }
   if (refundedSucceeded >= amountTotal && amountTotal > 0)
-    return { state: 'revoked', reasons: ['refund_full'] };
+    return { state: 'revoked', reasons: ['refund_full'], refundedSucceeded };
   if (refundedSucceeded > 0) reasons.push('refund_partial');
   if (refundInFlight) reasons.push('refund_pending');
-  if ((charge?.amount_refunded ?? 0) > refundedSucceeded && refundedSucceeded === 0)
+  if ((charge?.amount_refunded ?? 0) > refundedSucceeded)
     reasons.push('refund_unresolved');
   const unique = [...new Set(reasons)];
-  return unique.length ? { state: 'held', reasons: unique } : { state: 'clear', reasons: [] };
+  return unique.length
+    ? { state: 'held', reasons: unique, refundedSucceeded }
+    : { state: 'clear', reasons: [], refundedSucceeded };
 }
 
 export class ProofStackDelivery {
@@ -134,7 +137,8 @@ export class ProofStackDelivery {
     }
     const payment = this.#checkPayment(session);
     const email = session.customer_details?.email ?? session.customer_email;
-    let reversal = { state: 'clear', reasons: [] };
+    let reversal = { state: 'clear', reasons: [], refundedSucceeded: 0 };
+    let reversalFacts = { refundsCount: 0, disputesCount: 0, chargeAmountRefunded: 0 };
     let chargeId = null;
     let paymentIntentId = null;
     if (payment === true) {
@@ -149,6 +153,11 @@ export class ProofStackDelivery {
       reversal = evaluateReversals({
         charge: pi.latest_charge, refunds, disputes, amountTotal: offer.amountTotal
       });
+      reversalFacts = {
+        refundsCount: refunds.length,
+        disputesCount: disputes.length,
+        chargeAmountRefunded: pi.latest_charge?.amount_refunded ?? 0
+      };
     }
     const entitlement = payment !== true ? 'pending'
       : reversal.state === 'clear' ? 'eligible' : reversal.state;
@@ -185,25 +194,60 @@ export class ProofStackDelivery {
       const before = `${order.entitlement}|${order.reversalReasons.join(',')}`;
       if (paymentIntentId) order.paymentIntentId = paymentIntentId;
       if (chargeId) order.chargeId = chargeId;
-      order.entitlement = entitlement;
-      order.reversalReasons = reversal.reasons;
+      let finalEntitlement = entitlement;
+      let finalReasons = reversal.reasons;
+      if (chargeId) {
+        // A restrictive provider-event hold can worsen, never improve,
+        // the fresh-read outcome in the same pass: the provider read may
+        // lag the event that recorded the hold. The hold is retired only
+        // when the fresh read positively accounts for the held fact: a
+        // clear evaluation, the charge's refunded total fully explained
+        // by the refund objects actually read, and at least one reversal
+        // object observed for this charge (an empty read cannot confirm
+        // an event's fact either way). Operator holds are never touched
+        // here; they are released only by an operator decision.
+        const holdKeys = [`charge:${chargeId}`, `pi:${paymentIntentId}`];
+        let holdState = null;
+        const holdReasons = [];
+        for (const key of holdKeys) {
+          const hold = state.holds[key];
+          if (!hold || hold.operatorHold) continue;
+          if (hold.state === 'revoked') holdState = 'revoked';
+          else if (holdState !== 'revoked') holdState = 'held';
+          if (hold.reason && !holdReasons.includes(hold.reason)) holdReasons.push(hold.reason);
+        }
+        const corroborated = reversalFacts.refundsCount + reversalFacts.disputesCount > 0;
+        const explained = reversal.state === 'clear'
+          && reversalFacts.chargeAmountRefunded === reversal.refundedSucceeded
+          && corroborated;
+        if (!explained) {
+          if (holdState === 'revoked' && finalEntitlement !== 'revoked') {
+            finalEntitlement = 'revoked';
+            finalReasons = [...new Set([...finalReasons, ...holdReasons])];
+          } else if (holdState === 'held' && finalEntitlement === 'eligible') {
+            finalEntitlement = 'held';
+            finalReasons = [...new Set([...finalReasons, ...holdReasons])];
+          }
+        }
+        if (explained) {
+          for (const key of holdKeys) {
+            const hold = state.holds[key];
+            if (hold && !hold.operatorHold) delete state.holds[key];
+          }
+        }
+      }
+      order.entitlement = finalEntitlement;
+      order.reversalReasons = finalReasons;
       const after = `${order.entitlement}|${order.reversalReasons.join(',')}`;
       if (before !== after) {
         order.revision += 1;
         order.timeline.push({
-          at: this.now().toISOString(), kind: 'entitlement', state: entitlement,
-          reasons: reversal.reasons
+          at: this.now().toISOString(), kind: 'entitlement', state: finalEntitlement,
+          reasons: finalReasons
         });
       }
-      // A fresh provider read supersedes provider-sourced holds for this
-      // charge/payment intent; operator holds are released only by an
-      // operator decision.
-      for (const key of [`charge:${chargeId}`, `pi:${paymentIntentId}`]) {
-        const hold = state.holds[key];
-        if (hold && !hold.operatorHold) delete state.holds[key];
-      }
       order.updatedAt = this.now().toISOString();
-      audit(state, this.now, 'reconcile', entitlement, { orderRef: order.studioRef });
+      audit(state, this.now, 'reconcile', finalEntitlement, { orderRef: order.studioRef });
       return { order };
     });
     const order = outcome.order;
@@ -355,8 +399,13 @@ export class ProofStackDelivery {
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
       if (lastForBrowser && nowMs - Date.parse(lastForBrowser.createdAt) < CHALLENGE_RESEND_MIN_MS)
         return null;
+      // Replacement supersedes only this browser's outstanding challenge:
+      // a resend from a different browser must not invalidate the code
+      // the buyer is holding (resend lockout), and each browser's guesses
+      // burn only its own challenge.
       for (const challenge of mine) {
-        if (!challenge.consumedAt) challenge.consumedAt = this.now().toISOString();
+        if (!challenge.consumedAt && challenge.browserHash === browserHash)
+          challenge.consumedAt = this.now().toISOString();
       }
       const code = String(randomInt(0, 1000000)).padStart(6, '0');
       const challenge = {
@@ -389,6 +438,16 @@ export class ProofStackDelivery {
         });
       } catch {
         await this.store.transact((state) => {
+          // A bounced or failed code send opens an owned failed-delivery
+          // case; the buyer is never stranded without a queue entry.
+          const order = state.orders[targetSessionId];
+          if (order) {
+            enqueueFailure(state, this.now, {
+              sessionId: targetSessionId, orderRef: order.studioRef,
+              stage: 'mailbox_challenge', reason: 'challenge_send_failed',
+              nextAction: 'operator_review'
+            });
+          }
           audit(state, this.now, 'challenge', 'send_failed', { orderRef: prepared.studioRef });
         });
       }
@@ -407,7 +466,8 @@ export class ProofStackDelivery {
       const order = state.orders[sessionId];
       if (!order) return { error: 'CHALLENGE_INVALID' };
       const candidates = Object.values(state.challenges)
-        .filter((c) => c.sessionId === sessionId && !c.consumedAt)
+        .filter((c) => c.sessionId === sessionId && !c.consumedAt
+          && c.browserHash === sha256Hex(browserKey ?? ''))
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
       const challenge = candidates[0];
       if (!challenge) return { error: 'CHALLENGE_INVALID' };
@@ -436,6 +496,7 @@ export class ProofStackDelivery {
         orderRef: order.studioRef,
         csrfDigest: sha256Hex(csrf),
         createdAt: this.now().toISOString(),
+        lastSeenAt: this.now().toISOString(),
         expiresAt: new Date(this.now().getTime() + BUYER_SESSION_TTL_MS).toISOString()
       };
       audit(state, this.now, 'challenge', 'verified', { orderRef: order.studioRef });
@@ -453,6 +514,12 @@ export class ProofStackDelivery {
     return this.store.read((state) => {
       const session = state.sessions[tokenHash];
       if (!session || Date.parse(session.expiresAt) <= this.now().getTime())
+        fail('UNAUTHENTICATED', 'buyer session required');
+      // Idle expiry sits alongside the absolute expiry: a session that
+      // has not acted within the idle window is treated as abandoned and
+      // the buyer proves the mailbox again.
+      const lastSeen = Date.parse(session.lastSeenAt ?? session.createdAt);
+      if (this.now().getTime() - lastSeen > BUYER_SESSION_IDLE_MS)
         fail('UNAUTHENTICATED', 'buyer session required');
       const order = state.orders[session.sessionId];
       if (!order) fail('UNAUTHENTICATED', 'buyer session required');
@@ -473,6 +540,19 @@ export class ProofStackDelivery {
     return auth;
   }
 
+  /** Revoke a buyer session (buyer logout or incident response). */
+  async revokeSession(sessionToken) {
+    if (typeof sessionToken !== 'string' || sessionToken.length < 16) return;
+    const tokenHash = sha256Hex(sessionToken);
+    await this.store.transact((state) => {
+      const session = state.sessions[tokenHash];
+      if (session) {
+        delete state.sessions[tokenHash];
+        audit(state, this.now, 'session', 'revoked', { orderRef: session.orderRef });
+      }
+    });
+  }
+
   /** Issue a signed, single-use download grant after a fresh provider read. */
   async issueGrant(sessionToken) {
     const auth = await this.#authenticate(sessionToken);
@@ -486,16 +566,6 @@ export class ProofStackDelivery {
         fail('ENTITLEMENT_NOT_ELIGIBLE', 'entitlement changed');
       const nonce = randomBytes(18).toString('base64url');
       const iat = Math.floor(this.now().getTime() / 1000);
-      const record = {
-        nonce,
-        sessionId: order.sessionId,
-        sessionHash: auth.tokenHash,
-        revision: order.revision,
-        issuedAt: new Date(iat * 1000).toISOString(),
-        expiresAt: new Date((iat + GRANT_TTL_SECONDS) * 1000).toISOString(),
-        consumedAt: null
-      };
-      state.grants[nonce] = record;
       const payload = {
         iss: 'savage-ai-studios/proof-stack-delivery',
         aud: 'proof-stack-download',
@@ -510,12 +580,30 @@ export class ProofStackDelivery {
         exp: iat + GRANT_TTL_SECONDS,
         nonce
       };
+      const token = this.#signGrant(payload);
+      // The issuance record binds the exact token (key generation and
+      // fingerprint) so redemption can match the authenticated grant to
+      // what this service actually issued, not merely to a valid MAC.
+      const record = {
+        nonce,
+        sessionId: order.sessionId,
+        sessionHash: auth.tokenHash,
+        kid: this.grantKeys.current,
+        fingerprint: sha256Hex(token),
+        revision: order.revision,
+        issuedAt: new Date(iat * 1000).toISOString(),
+        expiresAt: new Date((iat + GRANT_TTL_SECONDS) * 1000).toISOString(),
+        consumedAt: null
+      };
+      state.grants[nonce] = record;
+      const session = state.sessions[auth.tokenHash];
+      if (session) session.lastSeenAt = this.now().toISOString();
       audit(state, this.now, 'grant', 'issued', {
         orderRef: order.studioRef, archiveDigest: this.offer.archive.sha256
       });
-      return { payload };
+      return { token, expiresAt: payload.exp * 1000 };
     });
-    return { grant: this.#signGrant(issued.payload), expiresAt: issued.payload.exp * 1000 };
+    return { grant: issued.token, expiresAt: issued.expiresAt };
   }
 
   #signGrant(payload) {
@@ -546,8 +634,20 @@ export class ProofStackDelivery {
     if (presented.length !== expected.length || !timingSafeEqual(presented, expected))
       fail('GRANT_INVALID', 'bad grant signature');
     const nowSeconds = Math.floor(this.now().getTime() / 1000);
-    if (!Number.isSafeInteger(payload.exp) || nowSeconds >= payload.exp)
-      fail('GRANT_EXPIRED', 'grant expired');
+    // Download-only verification profile: every required claim must be
+    // present and correctly typed before any claim is trusted. A token
+    // from a different purpose, environment or release never reaches
+    // admission, however good its signature is.
+    if (!Number.isSafeInteger(payload.iat) || !Number.isSafeInteger(payload.exp)
+        || !Number.isSafeInteger(payload.revision)
+        || typeof payload.nonce !== 'string' || payload.nonce.length === 0
+        || typeof payload.order !== 'string' || payload.order.length === 0
+        || typeof payload.session !== 'string' || payload.session.length === 0)
+      fail('GRANT_INVALID', 'grant claims are missing or mistyped');
+    if (payload.iat > nowSeconds) fail('GRANT_INVALID', 'grant issued in the future');
+    if (payload.exp - payload.iat <= 0 || payload.exp - payload.iat > GRANT_TTL_SECONDS)
+      fail('GRANT_INVALID', 'grant lifetime exceeds the issued maximum');
+    if (nowSeconds >= payload.exp) fail('GRANT_EXPIRED', 'grant expired');
     if (payload.iss !== 'savage-ai-studios/proof-stack-delivery'
         || payload.aud !== 'proof-stack-download'
         || payload.env !== (this.offer.livemode ? 'live' : 'test')
@@ -555,7 +655,7 @@ export class ProofStackDelivery {
         || payload.version !== this.offer.archive.version
         || payload.digest !== this.offer.archive.sha256)
       fail('GRANT_INVALID', 'grant claims mismatch');
-    return payload;
+    return { payload, kid: header.kid };
   }
 
   /**
@@ -565,7 +665,7 @@ export class ProofStackDelivery {
    * released, so a missing or mismatched object yields zero bytes.
    */
   async redeemGrant({ grantToken, sessionToken }) {
-    const payload = this.#verifyGrant(grantToken);
+    const { payload, kid } = this.#verifyGrant(grantToken);
     const auth = await this.#authenticate(sessionToken);
     if (payload.session !== auth.tokenHash || payload.order !== auth.order.studioRef)
       fail('GRANT_INVALID', 'grant is bound to a different buyer session');
@@ -577,6 +677,15 @@ export class ProofStackDelivery {
       const order = state.orders[auth.order.sessionId];
       const grant = state.grants[payload.nonce];
       if (!order || !grant || grant.consumedAt) fail('GRANT_INVALID', 'grant already used');
+      // Decision time is here — after the fresh provider read, under the
+      // store turn. A grant that expired while the read was in flight
+      // does not admit, and the presented token must be the exact token
+      // the issuance record holds (key generation and fingerprint), not
+      // merely a well-signed relative of it.
+      if (Date.parse(grant.expiresAt) <= this.now().getTime())
+        fail('GRANT_EXPIRED', 'grant expired before admission');
+      if (grant.kid !== kid || grant.fingerprint !== sha256Hex(grantToken))
+        fail('GRANT_INVALID', 'grant does not match its issuance record');
       if (grant.sessionId !== order.sessionId || grant.sessionHash !== auth.tokenHash)
         fail('GRANT_INVALID', 'grant binding mismatch');
       if (grant.revision !== order.revision || payload.revision !== order.revision)
@@ -584,6 +693,8 @@ export class ProofStackDelivery {
       if (order.entitlement !== 'eligible')
         fail('ENTITLEMENT_NOT_ELIGIBLE', 'entitlement changed');
       grant.consumedAt = this.now().toISOString();
+      const session = state.sessions[auth.tokenHash];
+      if (session) session.lastSeenAt = this.now().toISOString();
       order.delivery.state = 'streaming';
       order.delivery.attempts.push({ at: grant.consumedAt, kind: 'admitted', nonce: payload.nonce });
       audit(state, this.now, 'download', 'admitted', {
@@ -647,6 +758,15 @@ export class ProofStackDelivery {
   async applyProviderEvent(event) {
     if (!event || typeof event.id !== 'string' || typeof event.type !== 'string')
       fail('EVENT_INVALID', 'malformed provider event');
+    // A signature-verified event from the wrong mode or a foreign
+    // account must never move entitlement state. Direct-account events
+    // may legitimately omit the account field; when either field is
+    // present it must match the trusted offer record exactly.
+    if (event.livemode !== undefined && event.livemode !== this.offer.livemode)
+      fail('EVENT_INVALID', 'provider event mode mismatch');
+    if (event.account !== undefined && event.account !== null
+        && event.account !== this.offer.accountId)
+      fail('EVENT_INVALID', 'provider event account mismatch');
     const outcome = await this.store.transact((state) => {
       if (state.events[event.id]) return { duplicate: true };
       state.events[event.id] = { type: event.type, at: this.now().toISOString() };

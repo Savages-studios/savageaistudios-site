@@ -185,6 +185,16 @@ export function createProofStackDeliveryRoutes({
       }
       return;
     }
+    if (pathname === `${API_PREFIX}logout` && req.method === 'POST') {
+      // Revocation is server-side: the session record dies here, so a
+      // copied cookie value is worthless afterwards. The response is the
+      // same whether or not a session existed.
+      if (sessionToken) await delivery.revokeSession(sessionToken);
+      respond(res, 200, { ok: true }, {
+        'set-cookie': cookie('ps_session', '', 0)
+      });
+      return;
+    }
     if (pathname === `${API_PREFIX}order` && req.method === 'GET') {
       try {
         const view = await delivery.receiptForSession(sessionToken);

@@ -54,7 +54,9 @@
     <div class="wrap">
       <h2>2 &mdash; Download</h2>
       <p>After verification, the button below asks the server for a one-time download grant &mdash; signed, bound to your order, good for five minutes and a single download. An interrupted download is never a lost purchase: verify again and download again.</p>
-      <p><button class="buy-btn" id="download" type="button" disabled>Download proof-stack-1.0.0.zip</button></p>
+      <p><button class="buy-btn" id="download" type="button" disabled>Download proof-stack-1.0.0.zip</button>
+      <button class="buy-btn" id="logout" type="button">End this session</button></p>
+      <p class="note">Ending the session revokes it on our server — a copied browser cookie is worthless afterwards. You can always return by proving the checkout mailbox again.</p>
       <p class="note">proof-stack-1.0.0.zip &middot; 263 files &middot; 22,715,830 bytes &middot; one-time purchase, yours to keep.</p>
       <p class="note" id="download-note" role="status"></p>
     </div>
@@ -195,6 +197,11 @@
       }).catch(function () {
         downloadNote.textContent = 'The download did not open. If a refund or dispute touched this order, delivery pauses automatically — otherwise verify again and retry.';
       });
+    });
+
+    document.getElementById('logout').addEventListener('click', function () {
+      post('/api/proof-stack/logout').then(function () { window.location.reload(); })
+        .catch(function () { window.location.reload(); });
     });
 
     document.getElementById('recover').addEventListener('click', function () {

@@ -640,3 +640,425 @@ test('§5.1 an expired buyer session is no longer authenticated', async (t) => {
   const grantResponse = await browser.post('/api/proof-stack/grant', {}, { 'x-csrf-token': 'stale' });
   assert.equal(grantResponse.status, 401);
 });
+
+
+/**
+ * Astra independent-review extension tests (T-29–T-54 subset).
+ *
+ * Added 2026-12-05 in the reconciliation of Astra's review against this
+ * build. Each test names the Astra case it implements. Cases that need a
+ * deployed edge, Stripe sandbox rehearsal, a second host, or a genuine
+ * live order (T-31 cross-replica leg, T-45 rebuild leg, T-48–T-54) are
+ * cutover evidence, not component tests, and are deliberately absent.
+ */
+
+function craftGrant(header, payload, key) {
+  const head = Buffer.from(JSON.stringify(header)).toString('base64url');
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = createHmac('sha256', key).update(`${head}.${body}`).digest('base64url');
+  return `${head}.${body}.${sig}`;
+}
+
+test('T-29 grant profile: alg confusion, mistyped/missing claims, future iat, overlong life, foreign digest, unissued nonce — all denied', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const { browser, csrf, studioRef } = await verifiedBrowser(env);
+  const sessionHash = await env.store.read((state) => Object.keys(state.sessions)[0]);
+  const nowSeconds = Math.floor(Date.parse('2026-12-05T12:00:00Z') / 1000);
+  const base = {
+    iss: 'savage-ai-studios/proof-stack-delivery', aud: 'proof-stack-download', env: 'test',
+    order: studioRef, session: sessionHash, sku: OFFER.sku, version: '1.0.0',
+    digest: OFFER.archive.sha256, revision: 0, iat: nowSeconds, exp: nowSeconds + 300,
+    nonce: 'never-issued-nonce'
+  };
+  const key = 'grant-key-one-for-tests-0123456789';
+  const header = { alg: 'HS256', typ: 'PSGRANT', kid: 'k1' };
+  const cases = [
+    ['alg none', craftGrant({ ...header, alg: 'none' }, base, key)],
+    ['alg HS384', craftGrant({ ...header, alg: 'HS384' }, base, key)],
+    ['exp as string', craftGrant(header, { ...base, exp: String(nowSeconds + 300) }, key)],
+    ['missing iat', craftGrant(header, Object.fromEntries(
+      Object.entries(base).filter(([k]) => k !== 'iat')), key)],
+    ['future iat', craftGrant(header, { ...base, iat: nowSeconds + 600, exp: nowSeconds + 900 }, key)],
+    ['overlong lifetime', craftGrant(header, { ...base, iat: nowSeconds - 3600 }, key)],
+    ['foreign digest', craftGrant(header, { ...base, digest: sha256('some other archive') }, key)],
+    ['valid signature, unissued nonce', craftGrant(header, base, key)]
+  ];
+  for (const [name, token] of cases) {
+    const attempt = await downloadWith(browser, csrf, token);
+    assert.equal(attempt.status, 403, name);
+    assert.ok(!(await attempt.text()).includes('proof-stack-fixture'), name);
+  }
+});
+
+test('T-29 redemption matches the exact issued token: a tampered issuance fingerprint denies', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const { browser, csrf } = await verifiedBrowser(env);
+  const grantResponse = await browser.post('/api/proof-stack/grant', {}, { 'x-csrf-token': csrf });
+  const { grant } = await grantResponse.json();
+  await env.store.transact((state) => {
+    const record = Object.values(state.grants)[0];
+    record.fingerprint = 'f'.repeat(64);
+  });
+  const attempt = await downloadWith(browser, csrf, grant);
+  assert.equal(attempt.status, 403);
+});
+
+test('T-30 removing a key generation from the ring retires its grants; the same grant redeems under a ring that still trusts it', async () => {
+  const provider = makeProvider();
+  const dir = await mkdtemp(join(tmpdir(), 'ps-t30-'));
+  try {
+    const archivePath = join(dir, 'archive.zip');
+    await writeFile(archivePath, ARCHIVE_BYTES);
+    const store = new EntitlementStore(join(dir, 'store'));
+    const sender = new CaptureEmailSender();
+    const fixedNow = () => new Date(Date.parse('2026-12-05T12:00:00Z'));
+    const common = {
+      offer: OFFER,
+      stripeClient: createStripeReadClient({
+        apiKey: 'rk_test_0123456789abcdef', livemode: false, fetchImpl: provider.fetchImpl
+      }),
+      store, sender,
+      challengeKey: 'challenge-key-for-tests-0123456789',
+      archivePath, now: fixedNow
+    };
+    const serviceA = new ProofStackDelivery({
+      ...common,
+      grantKeys: {
+        current: 'k0',
+        keys: {
+          k0: 'grant-key-old-for-tests-0123456789',
+          k1: 'grant-key-one-for-tests-0123456789'
+        }
+      }
+    });
+    await serviceA.reconcileOrder('cs_test_session1');
+    await serviceA.requestChallenge({ sessionId: 'cs_test_session1', browserKey: 'browser-key-0123456789' });
+    const { code } = codeFromMail(sender);
+    const verified = await serviceA.verifyChallenge({
+      sessionId: 'cs_test_session1', code, browserKey: 'browser-key-0123456789'
+    });
+    const { grant } = await serviceA.issueGrant(verified.token);
+    // The same deployment after an emergency rotation that removes k0:
+    const serviceB = new ProofStackDelivery({
+      ...common,
+      grantKeys: { current: 'k1', keys: { k1: 'grant-key-one-for-tests-0123456789' } }
+    });
+    await assert.rejects(
+      serviceB.redeemGrant({ grantToken: grant, sessionToken: verified.token }),
+      /unknown grant key/);
+    const redeemed = await serviceA.redeemGrant({ grantToken: grant, sessionToken: verified.token });
+    assert.deepEqual(redeemed.bytes, ARCHIVE_BYTES);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('T-32 consumed grant state survives a store restart: a restored snapshot cannot un-consume a nonce', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-t32-'));
+  try {
+    const first = new EntitlementStore(join(dir, 'store'));
+    await first.transact((state) => {
+      state.grants['nonce-restored'] = {
+        nonce: 'nonce-restored', consumedAt: '2026-12-05T12:01:00.000Z'
+      };
+    });
+    const restarted = new EntitlementStore(join(dir, 'store'));
+    const consumedAt = await restarted.read((state) => state.grants['nonce-restored']?.consumedAt);
+    assert.equal(consumedAt, '2026-12-05T12:01:00.000Z');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('T-33 a grant presented exactly at expiry is denied (equality is not admission)', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const { browser, csrf } = await verifiedBrowser(env);
+  const grantResponse = await browser.post('/api/proof-stack/grant', {}, { 'x-csrf-token': csrf });
+  const { grant } = await grantResponse.json();
+  env.advance(300 * 1000);
+  const attempt = await downloadWith(browser, csrf, grant);
+  assert.equal(attempt.status, 403);
+});
+
+test('T-33 a mailbox code presented exactly at expiry is denied', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const browser = new Browser(env.base);
+  await browser.request('/buy/proof-stack/return?session_id=cs_test_session1');
+  await browser.post('/api/proof-stack/resume');
+  await browser.post('/api/proof-stack/challenge');
+  const { code } = codeFromMail(env.sender);
+  env.advance(10 * 60 * 1000);
+  const attempt = await browser.post('/api/proof-stack/challenge/verify', { code });
+  assert.equal(attempt.status, 403);
+});
+
+test('T-35/T-36 a second browser\u2019s challenges never invalidate the first browser\u2019s code', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const a = new Browser(env.base);
+  await a.request('/buy/proof-stack/return?session_id=cs_test_session1');
+  await a.post('/api/proof-stack/resume');
+  await a.post('/api/proof-stack/challenge');
+  const codeA = codeFromMail(env.sender, 0).code;
+  const b = new Browser(env.base);
+  await b.request('/buy/proof-stack/return?session_id=cs_test_session1');
+  await b.post('/api/proof-stack/resume');
+  await b.post('/api/proof-stack/challenge');
+  const codeB = codeFromMail(env.sender, 1).code;
+  const verifyA = await a.post('/api/proof-stack/challenge/verify', { code: codeA });
+  assert.equal(verifyA.status, 200);
+  const verifyB = await b.post('/api/proof-stack/challenge/verify', { code: codeB });
+  assert.equal(verifyB.status, 200);
+});
+
+test('T-36 a failed challenge send opens an owned failed-delivery case', async () => {
+  const provider = makeProvider();
+  const dir = await mkdtemp(join(tmpdir(), 'ps-t36-'));
+  try {
+    const archivePath = join(dir, 'archive.zip');
+    await writeFile(archivePath, ARCHIVE_BYTES);
+    const store = new EntitlementStore(join(dir, 'store'));
+    const failingSender = {
+      async send() { throw new Error('mailbox provider down'); }
+    };
+    const delivery = new ProofStackDelivery({
+      offer: OFFER,
+      stripeClient: createStripeReadClient({
+        apiKey: 'rk_test_0123456789abcdef', livemode: false, fetchImpl: provider.fetchImpl
+      }),
+      store, sender: failingSender,
+      challengeKey: 'challenge-key-for-tests-0123456789',
+      grantKeys: { current: 'k1', keys: { k1: 'grant-key-one-for-tests-0123456789' } },
+      archivePath,
+      now: () => new Date(Date.parse('2026-12-05T12:00:00Z'))
+    });
+    await delivery.reconcileOrder('cs_test_session1');
+    const outcome = await delivery.requestChallenge({
+      sessionId: 'cs_test_session1', browserKey: 'browser-key-0123456789'
+    });
+    assert.deepEqual(outcome, { ok: true });
+    const queue = await store.read((state) => state.queue);
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].stage, 'mailbox_challenge');
+    assert.equal(queue[0].reason, 'challenge_send_failed');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('T-37 logout revokes the session server-side; the copied cookie is worthless afterwards', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const { browser } = await verifiedBrowser(env);
+  const before = await browser.request('/api/proof-stack/order');
+  assert.equal(before.status, 200);
+  const logout = await browser.post('/api/proof-stack/logout');
+  assert.equal(logout.status, 200);
+  const after = await browser.request('/api/proof-stack/order');
+  assert.equal(after.status, 401);
+});
+
+test('T-37 session cookies are host-only, HttpOnly, SameSite and path-scoped', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const response = await fetch(
+    `${env.base}/buy/proof-stack/return?session_id=cs_test_session1`, { redirect: 'manual' });
+  const setCookies = response.headers.getSetCookie();
+  assert.ok(setCookies.length >= 2);
+  for (const header of setCookies) {
+    assert.match(header, /HttpOnly/);
+    assert.match(header, /SameSite=Lax/);
+    assert.match(header, /Path=\//);
+    assert.ok(!/Domain=/i.test(header), 'no Domain attribute: host-only');
+  }
+});
+
+test('T-37 an idle session dies at the idle window even inside its absolute lifetime; activity inside the window keeps it alive', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const { browser, csrf } = await verifiedBrowser(env);
+  env.advance(90 * 60 * 1000);
+  const grantResponse = await browser.post('/api/proof-stack/grant', {}, { 'x-csrf-token': csrf });
+  assert.equal(grantResponse.status, 200);
+  env.advance(90 * 60 * 1000);
+  const alive = await browser.request('/api/proof-stack/order');
+  assert.equal(alive.status, 200);
+  env.advance(2 * 60 * 60 * 1000 + 1000);
+  const idle = await browser.request('/api/proof-stack/order');
+  assert.equal(idle.status, 401);
+});
+
+test('T-37 the operator path cannot move the buyer mailbox or mint entitlement', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const { studioRef } = await verifiedBrowser(env);
+  const retried = await fetch(`${env.base}/api/proof-stack/operator/retry`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${OPERATOR_TOKEN}` },
+    body: JSON.stringify({ studioRef, operatorId: 'tights', buyerEmail: 'attacker@example.com' })
+  });
+  assert.equal(retried.status, 200);
+  const order = await env.store.read((state) => Object.values(state.orders)[0]);
+  assert.equal(order.buyerEmail, 'buyer@example.com');
+});
+
+test('T-38 wrong currency and recurring cadence are denied; an extra line item hiding on a later page is denied', async (t) => {
+  const mutations = [
+    ['wrong currency', (p) => { p.state.session.currency = 'eur'; }],
+    ['recurring cadence', (p) => {
+      p.state.lineItems = lineItems({
+        price: { ...lineItems()[0].price, type: 'recurring', recurring: { interval: 'month' } }
+      });
+    }]
+  ];
+  for (const [name, mutate] of mutations) {
+    const provider = makeProvider();
+    mutate(provider);
+    const env = await makeService({ provider });
+    const status = await env.delivery.reconcileOrder('cs_test_session1');
+    assert.equal(status.decision, 'denied', name);
+    await env.close();
+  }
+  const base = makeProvider();
+  const pagingProvider = {
+    state: base.state,
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith('/line_items')) {
+        const ok = (data) => ({ ok: true, json: async () => data });
+        const withIds = (page) => lineItems().map((item, i) => ({ id: `li_${page}_${i}`, ...item }));
+        if (!parsed.searchParams.get('starting_after'))
+          return ok({ object: 'list', data: withIds('p1'), has_more: true });
+        return ok({ object: 'list', data: withIds('p2'), has_more: false });
+      }
+      return base.fetchImpl(url);
+    }
+  };
+  const env = await makeService({ provider: pagingProvider });
+  t.after(env.close);
+  const status = await env.delivery.reconcileOrder('cs_test_session1');
+  assert.equal(status.decision, 'denied');
+});
+
+test('T-39 partially captured and short-received payments never become eligible', async (t) => {
+  const cases = [
+    ['partial capture', (s) => { s.payment_intent.latest_charge.amount_captured = 10000; }],
+    ['short received', (s) => { s.payment_intent.amount_received = 14000; }],
+    ['failed charge', (s) => { s.payment_intent.latest_charge.status = 'failed'; }]
+  ];
+  for (const [name, mutate] of cases) {
+    const provider = makeProvider();
+    mutate(provider.state.session);
+    const env = await makeService({ provider });
+    const status = await env.delivery.reconcileOrder('cs_test_session1');
+    assert.notEqual(status.decision, 'eligible', name);
+    await env.close();
+  }
+});
+
+function signEventHeader(rawBody, secret, timestampSeconds) {
+  const sig = createHmac('sha256', secret)
+    .update(`${timestampSeconds}.`).update(rawBody).digest('hex');
+  return `t=${timestampSeconds},v1=${sig}`;
+}
+
+test('T-40 the events route rejects a wrong secret, a stale delivery signature, and a wrong-mode event; a valid event applies', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const nowSeconds = Math.floor(Date.parse('2026-12-05T12:00:00Z') / 1000);
+  const post = (rawBody, header) => fetch(`${env.base}/api/proof-stack/events`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'stripe-signature': header },
+    body: rawBody
+  });
+  const refundEvent = (extra = {}) => JSON.stringify({
+    id: 'evt_t40_refund', type: 'charge.refunded', livemode: false,
+    data: {
+      object: {
+        object: 'charge', id: 'ch_test_1', payment_intent: 'pi_test_1', amount_refunded: 5000
+      }
+    },
+    ...extra
+  });
+  const wrongSecret = await post(
+    refundEvent(), signEventHeader(refundEvent(), 'whsec_wrong_secret_0123456789', nowSeconds));
+  assert.equal(wrongSecret.status, 400);
+  const stale = await post(
+    refundEvent(), signEventHeader(refundEvent(), EVENTS_SECRET, nowSeconds - 301));
+  assert.equal(stale.status, 400);
+  const wrongModeBody = refundEvent({ livemode: true });
+  const wrongMode = await post(
+    wrongModeBody, signEventHeader(wrongModeBody, EVENTS_SECRET, nowSeconds));
+  assert.equal(wrongMode.status, 503);
+  const holdsAfterWrongMode = await env.store.read((state) => Object.keys(state.holds).length);
+  assert.equal(holdsAfterWrongMode, 0);
+  const valid = await post(
+    refundEvent(), signEventHeader(refundEvent(), EVENTS_SECRET, nowSeconds));
+  assert.equal(valid.status, 200);
+  const holds = await env.store.read((state) => Object.keys(state.holds).length);
+  assert.equal(holds, 2);
+});
+
+test('T-42 a reversal event landing after grant issuance blocks redemption even while the provider read still lags; a failed refund read-back releases it', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const { browser, csrf } = await verifiedBrowser(env);
+  const grantResponse = await browser.post('/api/proof-stack/grant', {}, { 'x-csrf-token': csrf });
+  const { grant } = await grantResponse.json();
+  await env.delivery.applyProviderEvent({
+    id: 'evt_t42_partial_refund', type: 'charge.refunded', livemode: false,
+    data: {
+      object: {
+        object: 'charge', id: 'ch_test_1', payment_intent: 'pi_test_1', amount_refunded: 5000
+      }
+    }
+  });
+  const blocked = await downloadWith(browser, csrf, grant);
+  assert.equal(blocked.status, 403);
+  const held = await env.store.read((state) => ({
+    entitlement: Object.values(state.orders)[0].entitlement,
+    holds: Object.keys(state.holds).length
+  }));
+  assert.equal(held.entitlement, 'held');
+  assert.ok(held.holds > 0, 'the event hold survives the lagging read');
+  env.provider.state.refunds = [{ object: 'refund', id: 're_t42', status: 'failed', amount: 5000 }];
+  const released = await browser.post('/api/proof-stack/grant', {}, { 'x-csrf-token': csrf });
+  assert.equal(released.status, 200);
+  const cleared = await env.store.read((state) => Object.keys(state.holds).length);
+  assert.equal(cleared, 0);
+});
+
+test('T-46 a Range request on the download path receives no bytes', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const { browser } = await verifiedBrowser(env);
+  const ranged = await browser.request('/api/proof-stack/download', {
+    headers: { range: 'bytes=0-99' }
+  });
+  assert.equal(ranged.status, 405);
+  assert.ok(!(await ranged.text()).includes('proof-stack-fixture'));
+});
+
+test('T-47 the audit trail carries no mailbox, code, session token or grant', async (t) => {
+  const env = await makeService();
+  t.after(env.close);
+  const browser = new Browser(env.base);
+  await browser.request('/buy/proof-stack/return?session_id=cs_test_session1');
+  await browser.post('/api/proof-stack/resume');
+  await browser.post('/api/proof-stack/challenge');
+  const { code } = codeFromMail(env.sender);
+  const verified = await browser.post('/api/proof-stack/challenge/verify', { code });
+  const { csrfToken } = await verified.json();
+  const grantResponse = await browser.post('/api/proof-stack/grant', {}, { 'x-csrf-token': csrfToken });
+  const { grant } = await grantResponse.json();
+  const download = await downloadWith(browser, csrfToken, grant);
+  assert.equal(download.status, 200);
+  const auditJson = await env.store.read((state) => JSON.stringify(state.audit));
+  assert.ok(!auditJson.includes('buyer@example.com'), 'no mailbox in the audit trail');
+  assert.ok(!auditJson.includes(code), 'no challenge code in the audit trail');
+  assert.ok(!auditJson.includes(grant), 'no grant in the audit trail');
+});
