@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { verifyPaidCheckout, verifySignedChargeRefund, verifySignedCheckoutEnvelope, verifySignedEventEnvelope, validateOfferCatalog, FULFILLMENT_EVENT_TYPES } from './stripe-verifier.mjs';
+import { verifyPaidCheckout, verifySignedChargeDispute, verifySignedChargeRefund, verifySignedCheckoutEnvelope, verifySignedEventEnvelope, validateOfferCatalog, FULFILLMENT_EVENT_TYPES } from './stripe-verifier.mjs';
 import { PurchaseLedger } from './purchase-ledger.mjs';
 
 // One server process owns a ledger. Serialize refunds with checkout work,
@@ -55,7 +55,9 @@ export async function retrieveStripeLineItems(sessionId, apiKey, fetchImpl = fet
 
 /** HTTP handler; caller must connect it to a server-side host, NOT static hosting. */
 export function createStripeWebhookRoute({ signingSecret, stripeApiKey, offers, ledgerDirectory,
-                                           nowSeconds, stripeFetch, fulfillment } = {}) {
+                                           nowSeconds, stripeFetch, fulfillment, reversalHook } = {}) {
+  if (reversalHook !== undefined && typeof reversalHook !== 'function')
+    throw new Error('Invalid reversal hook');
   if (typeof signingSecret !== 'string' || signingSecret.length < 16) throw new Error('Stripe webhook signing secret required');
   const catalog = validateOfferCatalog(offers);
   if (new Set(catalog.map((offer) => `${offer.accountId}/${offer.livemode}`)).size !== 1)
@@ -100,6 +102,17 @@ export function createStripeWebhookRoute({ signingSecret, stripeApiKey, offers, 
             respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: outcome.duplicate,
                                 revoked: false, unmatched: true });
           } else {
+            // The purchase claim is revoked; downstream entitlements keyed
+            // to the same payment (gateway credits) reverse through the
+            // hook, inside the same ledger turn so a refund cannot be
+            // acknowledged while its credit clawback is still unwritten.
+            if (reversalHook) {
+              await reversalHook({
+                kind: 'refund', eventId: refund.eventId,
+                paymentIntentId: refund.paymentIntentId, chargeId: refund.chargeId,
+                amountRefunded: refund.amountRefunded
+              });
+            }
             respond(res, 200, { received: true, recorded: !outcome.duplicate, duplicate: outcome.duplicate,
                                 revoked: true, claimState: 'revoked', fulfillmentStatus: 'revoked' });
           }
@@ -109,6 +122,33 @@ export function createStripeWebhookRoute({ signingSecret, stripeApiKey, offers, 
         }
         return true;
       });
+    }
+    if (reversalHook && (signedEvent.event.type === 'charge.dispute.created'
+        || signedEvent.event.type === 'charge.dispute.closed')) {
+      // Disputes reach the same hook: an opened dispute flags the
+      // entitlement, a lost dispute claws it back, a won dispute clears
+      // the flag. Without a configured hook, dispute events fall through
+      // to the plain acknowledgment below, exactly as before.
+      let dispute;
+      try {
+        dispute = verifySignedChargeDispute(raw, req.headers['stripe-signature'],
+                                            signingSecret, catalog, nowSeconds?.());
+      } catch (error) {
+        respond(res, 400, { received: false, error: 'CHECKOUT_REJECTED', reason: error.message });
+        return true;
+      }
+      try {
+        const outcome = await reversalHook({
+          kind: dispute.kind, eventId: dispute.eventId,
+          paymentIntentId: dispute.paymentIntentId, chargeId: dispute.chargeId
+        });
+        respond(res, 200, { received: true, recorded: true,
+                            matched: outcome?.matched ?? false,
+                            duplicate: outcome?.duplicate ?? false });
+      } catch {
+        respond(res, 503, { received: false, error: 'REVERSAL_HOOK_UNAVAILABLE' });
+      }
+      return true;
     }
     if (!FULFILLMENT_EVENT_TYPES.has(signedEvent.event.type)) {
       // Authentic Stripe event that can neither claim nor revoke a

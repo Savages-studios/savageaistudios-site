@@ -130,6 +130,49 @@ export function verifySignedChargeRefund(rawBody, header, secret, offers,
   });
 }
 
+/**
+ * Verify a signed charge.dispute event and extract the instruction for
+ * the reversal hook. A dispute names its charge and payment intent
+ * directly (unlike a checkout session, it needs no ledger link to
+ * resolve). created -> 'dispute_open' (flag, never claw back on an
+ * unproven claim); closed with status 'lost' -> 'dispute_lost' (the
+ * funds are gone; claw back like a refund); closed with status 'won'
+ * -> 'dispute_won' (clear the flag). Any other dispute event type or
+ * status rejects, fail closed like every verifier here.
+ */
+export function verifySignedChargeDispute(rawBody, header, secret, offers,
+                                          nowSeconds = Math.floor(Date.now() / 1000)) {
+  const { event, observedAt } = verifySignedEventEnvelope(rawBody, header, secret, nowSeconds);
+  if (event.type !== 'charge.dispute.created' && event.type !== 'charge.dispute.closed')
+    reject('wrong event type');
+  if (!Array.isArray(offers) || offers.length === 0) reject('trusted offer catalog missing');
+  if (new Set(offers.map((offer) => `${offer.accountId}/${offer.livemode}`)).size !== 1)
+    reject('dispute is not bound to one configured account and mode');
+  const offer = offers[0];
+  const account = event.account === undefined ? offer.accountId : event.account;
+  const dispute = object(object(event.data)?.object);
+  const eventId = text(event.id);
+  const chargeId = text(dispute?.charge);
+  const paymentIntentId = dispute?.payment_intent ?? null;
+  let kind;
+  if (event.type === 'charge.dispute.created') kind = 'dispute_open';
+  else if (dispute?.status === 'lost') kind = 'dispute_lost';
+  else if (dispute?.status === 'won') kind = 'dispute_won';
+  if (account !== offer.accountId || typeof event.livemode !== 'boolean' || event.livemode !== offer.livemode
+      || !regex(/^evt_[A-Za-z0-9_]+$/, eventId)
+      || !dispute || dispute.object !== 'charge.dispute'
+      || !regex(/^ch_[A-Za-z0-9_]+$/, chargeId)
+      || !regex(/^pi_[A-Za-z0-9_]+$/, paymentIntentId)
+      || (dispute.livemode !== undefined && dispute.livemode !== event.livemode)
+      || !kind)
+    reject('dispute is not bound to configured account, mode and charge');
+  return Object.freeze({
+    kind, eventId, chargeId, paymentIntentId,
+    accountId: account, livemode: offer.livemode,
+    observedAt: new Date(observedAt * 1000).toISOString()
+  });
+}
+
 export function verifyPaidCheckout(rawBody, header, secret, offers,
                                    nowSeconds = Math.floor(Date.now() / 1000),
                                    verifiedLineItems = undefined) {
