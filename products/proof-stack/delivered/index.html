@@ -3,21 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Proof Stack &mdash; Your Download &mdash; Savage AI Studios</title>
-<meta name="description" content="Proof Stack 1.0.0 delivery: download the bundle, check its SHA-256 against the hash shown before payment, and run the standalone verifier.">
+<title>Proof Stack &mdash; Delivery &mdash; Savage AI Studios</title>
+<meta name="description" content="Proof Stack delivery: prove control of your checkout mailbox, download the sealed bundle, and check its SHA-256 against the hash published before payment.">
 <meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
 <link rel="stylesheet" href="../../../style.css">
 <link rel="stylesheet" href="../../../motion-universal.css">
 <link rel="icon" type="image/webp" href="../../../assets/master-mark.webp">
 <meta property="og:image" content="https://savageaistudios.com/assets/master-mark.webp">
-<script>
-    !function(t,e){var o,n,p,r;e.__SV||(window.posthog && window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}p||((p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",p.onerror=function(){p=null},(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r));var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],Object.defineProperty(u,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e}}),Object.defineProperty(u.people,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(){return u.toString(1)+".people (stub)"}}),o="uh dh fh ph yh init Gh Qh Bh Hh Yh tc Vh Xh Nh ad ld ud hd dd vd capture getExtension Jh mr Uh Wh calculateEventProperties pd register register_once register_for_session unregister unregister_for_session qh md getFeatureFlag getFeatureFlagPayload getFeatureFlagResult getAllFeatureFlags isFeatureEnabled reloadFeatureFlags updateFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSurveysLoaded onSessionId getSurveys getActiveMatchingSurveys onActiveMatchingSurveysChanged renderSurvey displaySurvey cancelPendingSurvey canRenderSurvey canRenderSurveyAsync wd identify setPersonProperties unsetPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags reset kd shutdown setIdentity clearIdentity get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException addExceptionStep captureLog startExceptionAutocapture stopExceptionAutocapture loadToolbar get_property getSessionProperty yd sd createPersonProfile setInternalOrTestUser bd kh opt_in_capturing opt_out_capturing wh has_opted_in_capturing has_opted_out_capturing get_explicit_consent_status is_capturing clear_opt_in_capturing ed debug ec Fs getPageViewId captureTraceFeedback captureTraceMetric Oh".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
-    posthog.init('phc_BGcDHpQHmhGxtS8R49cnQ4XUrAjbgbYmUBajjRC4GQhD', {
-        api_host: 'https://us.i.posthog.com',
-        defaults: '2026-05-30',
-        person_profiles: 'identified_only', // or 'always' to create profiles for anonymous users as well
-    })
-</script>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to main content</a>
@@ -36,17 +29,40 @@
   <section class="hero">
     <div class="wrap">
       <p class="kicker">Audits &amp; Proof</p>
-      <h1>Your Proof Stack is ready</h1>
-      <p class="lede">Payment confirmed. Your bundle is one download away &mdash; and you do not have to trust this page to know the bytes are right: the archive&rsquo;s SHA-256 was printed on the Stripe checkout page, in the product description, before you paid. Check your download against it.</p>
-      <p class="note">Order reference: <span id="order-ref">(shown on your Stripe receipt)</span></p>
-      <p class="price-row"><a class="buy-btn" href="../../../downloads/proof-stack-1.0.0.zip" download>Download proof-stack-1.0.0.zip</a></p>
+      <h1>Proof Stack delivery</h1>
+      <p class="lede">This page delivers Proof Stack to the person who paid for it &mdash; and only to that person. Nothing on this page trusts a link, a reference or a URL parameter: our server checks your payment with Stripe directly, then asks you to prove control of the mailbox you checked out with. Only then does the download open.</p>
+      <p class="note">Order status: <span id="order-status">checking&hellip;</span></p>
+      <p class="note">Studio reference: <span id="order-ref">(issued after we verify your payment)</span></p>
+    </div>
+  </section>
+
+  <section class="section" id="step-verify">
+    <div class="wrap">
+      <h2>1 &mdash; Prove it is you</h2>
+      <p>We email a one-time code to the address you used at checkout. The code expires in 10 minutes, works once, and only in the browser that requested it. This page never shows your email address, and no code is ever printed here.</p>
+      <p><button class="buy-btn" id="send-code" type="button">Email me a code</button></p>
+      <p>
+        <label for="code-input">Six-digit code</label>
+        <input id="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" size="8">
+        <button class="buy-btn" id="verify-code" type="button">Verify code</button>
+      </p>
+      <p class="note" id="verify-note" role="status"></p>
+    </div>
+  </section>
+
+  <section class="section" id="step-download">
+    <div class="wrap">
+      <h2>2 &mdash; Download</h2>
+      <p>After verification, the button below asks the server for a one-time download grant &mdash; signed, bound to your order, good for five minutes and a single download. An interrupted download is never a lost purchase: verify again and download again.</p>
+      <p><button class="buy-btn" id="download" type="button" disabled>Download proof-stack-1.0.0.zip</button></p>
       <p class="note">proof-stack-1.0.0.zip &middot; 263 files &middot; 22,715,830 bytes &middot; one-time purchase, yours to keep.</p>
+      <p class="note" id="download-note" role="status"></p>
     </div>
   </section>
 
   <section class="section">
     <div class="wrap">
-      <h2>1 &mdash; Check the download</h2>
+      <h2>3 &mdash; Check the download</h2>
       <p>The SHA-256 of the archive, exactly as it appeared on the checkout page before payment:</p>
       <p><code>d63e80ce29d4010c83bbdd7962d737ef3952e809e822f56bb8349640fca77588</code></p>
       <ul>
@@ -60,22 +76,32 @@
 
   <section class="section">
     <div class="wrap">
-      <h2>2 &mdash; Verify the seal</h2>
+      <h2>4 &mdash; Verify the seal</h2>
       <p>Unzip the archive, then run the standalone verifier on the worked example inside it. The verifier is standard-library-only Python and imports nothing from the software that issued the records &mdash; it recomputes every seal from the bytes in front of it:</p>
       <p><code>cd proof-stack-1.0.0<br>python3 verifier/verify_certificate.py examples/demo.certificate.json examples/demo.wav examples/demo.perceptual-qc-verdict.json</code></p>
       <p>Expected result: <code>VERIFIED_UNSIGNED</code> &mdash; ten checks, zero failures. Change one byte of the demo artifact and run it again: the verifier refuses, naming the failed check. That refusal is the product working.</p>
+      <p>VERIFIED_UNSIGNED means the integrity check passed. Compare the download with the published SHA-256. The archive is unsigned, and this result does not authenticate who published it.</p>
       <p class="note">The honest caveat, where it belongs: Proof Stack certificates are <strong>hash-sealed, not signed</strong>. A seal proves a record and its artifact have not changed since issuance, and anyone can recompute it. No key attests to who issued it, and we do not market it as a signature.</p>
+    </div>
+  </section>
+
+  <section class="section" id="step-recover">
+    <div class="wrap">
+      <h2>Closed the tab? Recover your delivery</h2>
+      <p>Enter the studio reference from your studio receipt (it starts with <code>PS-</code>). We will email a fresh code to the checkout mailbox on that order &mdash; the reference alone never grants access, it only tells us where to send the code. Then verify it in step 1 above.</p>
+      <p>
+        <label for="ref-input">Studio reference</label>
+        <input id="ref-input" autocomplete="off" size="24">
+        <button class="buy-btn" id="recover" type="button">Email me a code</button>
+      </p>
+      <p class="note" id="recover-note" role="status"></p>
     </div>
   </section>
 
   <section class="section">
     <div class="wrap">
       <h2>Support</h2>
-      <!-- Support-path slot: BLOCKED-ON-SUPPORT-PATH (register G16). The estate
-           support-path artifact is NOT ESTABLISHED; no monitored address is
-           named anywhere in the estate record, so none is printed here. Fill
-           this section the day the artifact exists. -->
-      <p>Keep your Stripe receipt &mdash; it names this purchase, its amount, and its order reference. A monitored support address for this product has not been published yet; this page will carry it the day it is established.</p>
+      <p>Keep your studio receipt &mdash; it names this purchase, its amount, your studio reference, and the archive&rsquo;s SHA-256. For delivery help or a refund, quote your studio reference and use the support route on our <a href="../../../contact.html">Contact page</a>. If the mailbox you checked out with is wrong or unreachable, that same support route is how we verify you another way and restore delivery &mdash; a reference or an email address stated over the phone is never enough on its own.</p>
     </div>
   </section>
 </main>
@@ -89,8 +115,97 @@
 
 <script>
   (function () {
-    var ref = new URLSearchParams(location.search).get('session');
-    if (ref) document.getElementById('order-ref').textContent = ref;
+    var csrfToken = null;
+    var statusEl = document.getElementById('order-status');
+    var refEl = document.getElementById('order-ref');
+    var verifyNote = document.getElementById('verify-note');
+    var downloadNote = document.getElementById('download-note');
+    var recoverNote = document.getElementById('recover-note');
+    var downloadBtn = document.getElementById('download');
+
+    function post(path, body) {
+      var headers = { 'content-type': 'application/json' };
+      if (csrfToken) headers['x-csrf-token'] = csrfToken;
+      return fetch(path, {
+        method: 'POST',
+        headers: headers,
+        body: JSON.stringify(body || {}),
+        credentials: 'same-origin'
+      });
+    }
+
+    function refreshStatus() {
+      return post('/api/proof-stack/resume').then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data.studioRef) refEl.textContent = data.studioRef;
+          var labels = {
+            eligible: 'payment verified with Stripe — prove it is you to download',
+            pending: 'payment not confirmed yet — if you just paid, give it a moment and reload',
+            held: 'on hold — a reversal is in progress on this order; support can explain with your studio reference',
+            revoked: 'revoked — this order was refunded or charged back',
+            denied: 'we could not match this visit to a paid order',
+            unknown: 'no order attached to this visit yet — if you just paid, use the return link from checkout, or recover below',
+            unavailable: 'verification is temporarily unavailable — no download is possible until it recovers'
+          };
+          statusEl.textContent = labels[data.status] || data.status;
+        })
+        .catch(function () { statusEl.textContent = 'verification is temporarily unavailable'; });
+    }
+
+    document.getElementById('send-code').addEventListener('click', function () {
+      post('/api/proof-stack/challenge').then(function () {
+        verifyNote.textContent = 'If this visit matches a paid order, a code is on its way to the checkout mailbox.';
+      }).catch(function () { verifyNote.textContent = 'The code service is unavailable right now — try again shortly.'; });
+    });
+
+    document.getElementById('verify-code').addEventListener('click', function () {
+      var code = document.getElementById('code-input').value.trim();
+      post('/api/proof-stack/challenge/verify', { code: code }).then(function (r) {
+        return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+      }).then(function (result) {
+        if (result.ok) {
+          csrfToken = result.data.csrfToken;
+          refEl.textContent = result.data.studioRef;
+          verifyNote.textContent = 'Verified. Your download is open.';
+          downloadBtn.disabled = false;
+        } else {
+          verifyNote.textContent = 'That code did not verify. Codes expire in 10 minutes and work once — request a fresh one if needed.';
+        }
+      }).catch(function () { verifyNote.textContent = 'Verification is unavailable right now — try again shortly.'; });
+    });
+
+    downloadBtn.addEventListener('click', function () {
+      downloadNote.textContent = 'Asking the server for a one-time grant…';
+      post('/api/proof-stack/grant').then(function (r) {
+        return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+      }).then(function (result) {
+        if (!result.ok) throw new Error('grant');
+        return post('/api/proof-stack/download', { grant: result.data.grant });
+      }).then(function (r) {
+        if (!r.ok) throw new Error('download');
+        return r.blob();
+      }).then(function (blob) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'proof-stack-1.0.0.zip';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        downloadNote.textContent = 'Download started. Check it against the SHA-256 in step 3.';
+      }).catch(function () {
+        downloadNote.textContent = 'The download did not open. If a refund or dispute touched this order, delivery pauses automatically — otherwise verify again and retry.';
+      });
+    });
+
+    document.getElementById('recover').addEventListener('click', function () {
+      var ref = document.getElementById('ref-input').value.trim();
+      post('/api/proof-stack/recover', { studioRef: ref }).then(function () {
+        recoverNote.textContent = 'If that reference matches an order, a code is on its way to its checkout mailbox. Then verify it in step 1.';
+        refreshStatus();
+      }).catch(function () { recoverNote.textContent = 'Recovery is unavailable right now — try again shortly.'; });
+    });
+
+    refreshStatus();
   })();
 </script>
 <script src="../../../motion-universal.js" defer></script>
