@@ -10,6 +10,13 @@ import {
   AUTOMATED_FULFILLMENT_MANIFEST,
   HELD_FULFILLMENT_SKUS
 } from './api/fulfillment-manifest.mjs';
+import {
+  GatewayCreditFulfillment,
+  GatewayCreditLedger,
+  createFulfillmentDispatcher,
+  gatewayTierForSku
+} from './api/gateway-credits.mjs';
+import { createGatewayCreditRoutes } from './api/gateway-routes.mjs';
 
 const offers = JSON.parse(process.env.SAVAGE_STRIPE_PRODUCTS_JSON ?? 'null');
 let fulfillment;
@@ -28,12 +35,34 @@ if (Array.isArray(offers) && offers.some((offer) => offer?.fulfillmentMode === '
     heldSkus: HELD_FULFILLMENT_SKUS
   });
 }
+// Actor Gateway credits: enabled only when its private ledger directory
+// is configured. Gateway-SKU purchases dispatch to the credit engine;
+// refunds and disputes reach it through the webhook's reversal hook.
+let gatewayFulfillment;
+let gatewayRoute;
+if (process.env.SAVAGE_GATEWAY_CREDITS_DIR) {
+  const gatewayLedger = new GatewayCreditLedger(process.env.SAVAGE_GATEWAY_CREDITS_DIR);
+  gatewayFulfillment = new GatewayCreditFulfillment({
+    ledger: gatewayLedger,
+    sender: createEmailSenderFromEnv(process.env)
+  });
+  gatewayRoute = createGatewayCreditRoutes({ ledger: gatewayLedger });
+  if (fulfillment) {
+    fulfillment = createFulfillmentDispatcher({ fileFulfillment: fulfillment, gatewayFulfillment });
+  } else if (Array.isArray(offers)
+      && offers.some((offer) => offer?.fulfillmentMode === 'automated' && gatewayTierForSku(offer.sku))) {
+    fulfillment = createFulfillmentDispatcher({ gatewayFulfillment });
+  }
+}
 const route = createStripeWebhookRoute({
   signingSecret: process.env.STRIPE_WEBHOOK_SECRET,
   stripeApiKey: process.env.STRIPE_API_READ_KEY,
   offers,
   ledgerDirectory: process.env.SAVAGE_PURCHASE_LEDGER_DIR,
-  fulfillment
+  fulfillment,
+  ...(gatewayFulfillment
+    ? { reversalHook: (reversal) => gatewayFulfillment.applyReversal(reversal) }
+    : {})
 });
 const port = Number(process.env.PORT ?? '8080');
 const host = process.env.HOST ?? '127.0.0.1';
@@ -41,6 +70,7 @@ if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error('In
 const server = createServer(async (request, response) => {
   try {
     if (await route(request, response)) return;
+    if (gatewayRoute && await gatewayRoute(request, response)) return;
     response.writeHead(404).end();
   } catch { response.writeHead(500).end(); }
 });

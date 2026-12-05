@@ -266,3 +266,49 @@ Remaining gates are **independent security review, actual website webhook deploy
   hosting, which cannot execute `server.mjs`. Automated delivery becomes
   live only after every step in the operator checklist in
   `docs/AUTOMATED_FULFILLMENT.md` has been executed and proven.
+
+## 2026-12-05 update — Actor Gateway credit mechanism built (not deployed, links remain paused)
+
+- The three Actor Gateway credit tiers (`GATEWAY-CREDITS-10/25/100`)
+  previously sold a promise with no mechanism behind it: the redemption
+  test of record (Lane B F-1) proved no grant, balance, or draw existed
+  anywhere in the estate, and the tiers were paused under founder
+  ruling #5 on 2026-12-05. The mechanism is now built in this repo:
+  `api/gateway-credits.mjs` (tiers, draw table, hash-chained credit
+  ledger, grant engine), `api/gateway-routes.mjs` (authenticated draw
+  and balance endpoints), a dispute verifier in
+  `api/stripe-verifier.mjs`, and an optional reversal hook in
+  `api/stripe-webhook.mjs` through which refunds and disputes reach the
+  credit ledger. `server.mjs` wires it only when
+  `SAVAGE_GATEWAY_CREDITS_DIR` is configured.
+- Denomination, decided by Knights under the founder's delegation and
+  recorded in the module header: **1 credit = 1 standard actor call**,
+  sold at 10 credits per dollar at every tier ($10 = 100, $25 = 250,
+  $100 = 1,000). The gateway credit-draw table names all 69 catalog
+  actors (50 tier-1 + 19 tier-2 in savage-marketplace) at 1 credit per
+  call; an actor not in the table is refused, there is no default rate.
+  The three sales pages and the catalog now state the denomination.
+- SKU registration: all six payment links (three live, three test
+  mirrors) now carry `metadata.sku` naming their tier — the same
+  registration the six file-delivery SKUs already had — verified by
+  read-back on 2026-12-05. The live links remain **inactive**.
+- Proven by `tests/actor-gateway-credits.test.mjs` against the
+  account's real test-mode offer bindings (signed offline fixtures, the
+  repo's established style): per tier, purchase -> grant -> balance ->
+  draw -> replay-safe draw -> unknown-actor and anonymous refusals;
+  the $10 pack draws exactly 100 calls and refuses the 101st;
+  duplicate purchase events grant once; a session without the tier's
+  sku metadata grants nothing; an unspent refund claws the grant back;
+  a refund after spending claws the remainder and flags the spent
+  shortfall as a deficit the next grant offsets first; disputes flag
+  on open, clear on won, claw back on lost; a tampered credit log
+  refuses every further operation; operator token reissue retires the
+  old token. Site suite at this build: **244/244** (232 baseline + 12
+  new).
+- **What is NOT true:** none of this is deployed. The webhook endpoint
+  serving the live catalog does not yet include the gateway offers in
+  its `SAVAGE_STRIPE_PRODUCTS_JSON`, no `SAVAGE_GATEWAY_CREDITS_DIR`
+  exists in any deployment, no hosted test-mode checkout has been run
+  against the deployed route shape, and the live links stay paused.
+  Reactivation requires the founder's word plus a live end-to-end
+  proof (real purchase -> grant email -> draw) after deployment.
