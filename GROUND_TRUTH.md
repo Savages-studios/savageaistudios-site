@@ -312,3 +312,58 @@ Remaining gates are **independent security review, actual website webhook deploy
   against the deployed route shape, and the live links stay paused.
   Reactivation requires the founder's word plus a live end-to-end
   proof (real purchase -> grant email -> draw) after deployment.
+
+## 2026-12-12 update — delivery failure alerting + expansion-pack declarations
+
+- Base for this update: `main` at `f00f2dbc02573af9768eb107a0e051c98b32f8f3`.
+- **Operator alerting built.** `api/fulfillment.mjs` gains an alert
+  sink alongside the email sender: `CaptureAlertSink` (tests/dev),
+  `HttpAlertSink` (HTTPS JSON POST, Bearer key, 15 s timeout), and
+  `createAlertSinkFromEnv` (`FULFILLMENT_ALERT_SINK` =
+  `http`|`capture`|unset; `FULFILLMENT_ALERT_API_URL`,
+  `FULFILLMENT_ALERT_API_KEY`). `server.mjs` passes the env-built sink
+  into `AutomatedFulfillment`. Every `failed` or `refused` outcome
+  fires exactly one alert, and the delivery-log record for that outcome
+  now carries the alert's `{attempted, delivered}` result. Alert
+  payloads use the log's privacy shape (event/session/SKU/outcome/
+  reason/recipient-domain hash — never the buyer email). A throwing
+  sink is recorded and never changes a fulfillment outcome; webhook
+  semantics are unchanged (sender failure still returns 503 so Stripe
+  retries).
+- **Expansion-pack deliverables declared, not wired.**
+  `api/fulfillment-manifest.mjs` now declares `COLORING_PACK_FILES`
+  (the five pack PDFs) and `COLORING_PACK_BUNDLE_FILES` with byte
+  counts and SHA-256 values copied from
+  `sa6ag9/glitch-books-private/SHA256-MANIFEST.json`. They are not
+  manifest entries: verified live against the Stripe record on
+  2026-12-12, every book payment link carries its own distinct SKU in
+  link metadata, while all six pack payment links share the single
+  metadata tag `glitch-expansion-packs-1.0.0` — no distinct pack SKU
+  exists to key an entry by, and this build does not invent one.
+  Wiring is checklist step 4b in `docs/AUTOMATED_FULFILLMENT.md`
+  (assign distinct pack SKUs in Stripe first, then add the entries).
+  Until then a pack purchase is refused as `unknown_sku` and fulfilled
+  by the manual fallback in the private repo's runbook.
+- **Storefront copy completed to the one declared model.** The Fixit
+  card on `coloring-books/index.html` no longer promises manual
+  delivery "within one business day"; the index meta description and
+  closing note now state the automated model, and
+  `coloring-books/thanks-bridge.html` — the one thanks page still
+  carrying manual wording — now matches its four siblings ("delivered
+  by email automatically on payment"). `tests/fixit-receipt.test.mjs`
+  was rewritten to the automated model, keeping its protective
+  assertions (no PDF href or access grant on the thanks page, no
+  "payment confirmed"/"instant" wording).
+- Verification executed on the build tree: site suite **244/244
+  before -> 250/250 after** (`npm test`; the 6 new tests cover the
+  pack declarations against the private manifest values, alert-on-
+  failure and alert-on-refusal with the `{attempted, delivered}`
+  record field, a throwing alert sink, the HTTP alert-sink contract,
+  and the env factory). The Glitch fulfillment verifier (flipped to
+  the automated declared model the same day, in
+  `glitch-books-private`) passes **37/37** against this tree's
+  `coloring-books/` and against its own pinned fixture.
+- **What is NOT true:** still not deployed, and the packs are not
+  wired. No Stripe endpoint was registered, no production env was set,
+  no pack SKUs were assigned, and no email or alert was sent. Go-live
+  remains the operator checklist in `docs/AUTOMATED_FULFILLMENT.md`.

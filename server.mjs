@@ -4,6 +4,7 @@ import { createStripeWebhookRoute } from './api/stripe-webhook.mjs';
 import {
   AutomatedFulfillment,
   DeliveryLog,
+  createAlertSinkFromEnv,
   createEmailSenderFromEnv
 } from './api/fulfillment.mjs';
 import {
@@ -32,6 +33,7 @@ if (Array.isArray(offers) && offers.some((offer) => offer?.fulfillmentMode === '
     goodsDirectory,
     deliveryLog: new DeliveryLog(deliveryLogDirectory),
     sender: createEmailSenderFromEnv(process.env),
+    alertSink: createAlertSinkFromEnv(process.env),
     heldSkus: HELD_FULFILLMENT_SKUS
   });
 }
