@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -208,6 +209,7 @@ test('HTTP email sender posts attachments as base64 through an injected fetch on
   });
   assert.equal(result.id, 'msg_fixture');
   assert.equal(request.url, 'https://mail.example.invalid/send');
+  assert.equal(request.options.redirect, 'error');
   const body = JSON.parse(request.options.body);
   assert.equal(body.attachments[0].contentBase64, content.toString('base64'));
   assert.equal(body.attachments[0].sha256, sha256(content));
@@ -234,6 +236,22 @@ const OFFERS = [
     sku: HELD_SKU, amountTotal: 4900, currency: 'usd', fulfillmentMode: 'automated'
   }
 ];
+
+test('live automation cannot start with a capture-only email sender', () => {
+  const result = spawnSync(process.execPath, ['server.mjs'], {
+    cwd: new URL('../', import.meta.url),
+    env: {
+      PATH: process.env.PATH ?? '',
+      SystemRoot: process.env.SystemRoot ?? '',
+      SAVAGE_STRIPE_PRODUCTS_JSON: JSON.stringify([{ ...OFFERS[0], livemode: true }]),
+      FULFILLMENT_EMAIL_SENDER: 'capture'
+    },
+    encoding: 'utf8',
+    timeout: 5000
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Live automated fulfillment requires the HTTPS email sender/);
+});
 
 function stripeEvent(offer, eventId, sessionId) {
   return {
@@ -303,6 +321,95 @@ test('webhook route delivers once, rejects bad signatures, and logs unknown/held
   const reasons = (await f.deliveryLog.records())
     .filter((record) => record.outcome === 'refused').map((record) => record.reason);
   assert.deepEqual(reasons, ['unknown_sku', 'held_sku']);
+
+  const fulfill = f.fulfillment.fulfill;
+  f.fulfillment.fulfill = undefined;
+  const newOrder = sign(stripeEvent(OFFERS[0], 'evt_adapter_outage', 'cs_test_adapter_outage'));
+  for (const packet of [newOrder, newOrder]) {
+    const unavailable = await post(packet);
+    assert.equal(unavailable.status, 503);
+    assert.equal((await unavailable.json()).error, 'FULFILLMENT_UNAVAILABLE');
+  }
+  assert.equal(f.sender.messages.length, 1);
+  f.fulfillment.fulfill = fulfill;
+  const recovered = await post(newOrder);
+  assert.equal(recovered.status, 200);
+  assert.equal((await recovered.json()).fulfillmentStatus, 'delivered');
+  assert.equal(f.sender.messages.length, 2);
+});
+
+test('Stripe retries an explicitly rejected email using the original sale event', async (t) => {
+  const sends = [];
+  const sender = new HttpEmailSender({
+    endpoint: 'https://mail.example.invalid/send',
+    apiKey: 'fixture-api-key',
+    from: 'studio@example.invalid',
+    fetchImpl: async (_url, request) => {
+      sends.push(JSON.parse(request.body).metadata.eventId);
+      if (sends.length === 1) return new Response(null, { status: 429 });
+      return Response.json({ id: 'msg_retried' });
+    }
+  });
+  const f = await fixture(t, { sender });
+  const openRoute = () => createStripeWebhookRoute({
+    signingSecret: SECRET, offers: OFFERS, ledgerDirectory: join(f.root, 'purchase-ledger'),
+    nowSeconds: () => NOW, fulfillment: f.fulfillment
+  });
+  let route = openRoute();
+  const server = createServer((req, res) => route(req, res));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const post = (eventId) => {
+    const packet = sign(stripeEvent(OFFERS[0], eventId, 'cs_test_route_retry'));
+    return fetch(base + '/api/stripe/webhook', {
+      method: 'POST', headers: { 'stripe-signature': packet.header }, body: packet.raw
+    });
+  };
+
+  const failed = await post('evt_original_sale');
+  assert.equal(failed.status, 503);
+  assert.equal((await failed.json()).error, 'FULFILLMENT_DELIVERY_FAILED');
+
+  route = openRoute();
+  const resumed = await post('evt_second_notification');
+  assert.equal(resumed.status, 200);
+  assert.deepEqual(await resumed.json(), {
+    received: true, recorded: false, duplicate: true, fulfillmentStatus: 'delivered'
+  });
+  const replay = await post('evt_original_sale');
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).fulfillmentStatus, 'delivered');
+  assert.deepEqual(sends, ['evt_original_sale', 'evt_original_sale']);
+  assert.deepEqual((await f.deliveryLog.records()).map(row => [row.eventId, row.outcome]), [
+    ['evt_original_sale', 'reserved'], ['evt_original_sale', 'failed'],
+    ['evt_original_sale', 'reserved'], ['evt_original_sale', 'delivered']
+  ]);
+});
+
+test('an unconfirmed email result stays reserved and cannot send again on replay', async (t) => {
+  let sends = 0;
+  const sender = new HttpEmailSender({
+    endpoint: 'https://mail.example.invalid/send',
+    apiKey: 'fixture-api-key',
+    from: 'studio@example.invalid',
+    fetchImpl: async () => {
+      sends += 1;
+      throw new Error('connection lost after sending request');
+    }
+  });
+  const alertSink = new CaptureAlertSink();
+  const f = await fixture(t, { sender, alertSink });
+  const paid = purchase();
+
+  const unknown = await f.fulfillment.fulfill(paid);
+  assert.equal(unknown.status, 'in_progress');
+  assert.equal(unknown.reason, 'sender_acceptance_unconfirmed');
+  assert.equal((await f.fulfillment.resume(paid)).status, 'in_progress');
+  assert.equal(sends, 1);
+  assert.deepEqual((await f.deliveryLog.records()).map(row => row.outcome), ['reserved', 'unconfirmed']);
+  assert.equal(alertSink.alerts.length, 1);
+  assert.equal(alertSink.alerts[0].reason, 'sender_acceptance_unconfirmed');
 });
 
 test('expansion-pack declarations match the private repo manifest values', () => {

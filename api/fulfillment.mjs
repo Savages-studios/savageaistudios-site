@@ -160,29 +160,43 @@ export class HttpEmailSender {
   }
 
   async send(payload) {
-    const response = await this.fetchImpl(this.endpoint, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${this.apiKey}`,
-        'content-type': 'application/json',
-        accept: 'application/json'
-      },
-      body: JSON.stringify({
-        from: this.from,
-        to: payload.to,
-        subject: payload.subject,
-        text: payload.text,
-        attachments: payload.attachments.map((attachment) => ({
-          filename: attachment.filename,
-          contentType: attachment.contentType,
-          sha256: attachment.sha256,
-          contentBase64: attachment.content.toString('base64')
-        })),
-        metadata: payload.metadata
-      }),
-      signal: AbortSignal.timeout(15000)
+    const body = JSON.stringify({
+      from: this.from,
+      to: payload.to,
+      subject: payload.subject,
+      text: payload.text,
+      attachments: payload.attachments.map((attachment) => ({
+        filename: attachment.filename,
+        contentType: attachment.contentType,
+        sha256: attachment.sha256,
+        contentBase64: attachment.content.toString('base64')
+      })),
+      metadata: payload.metadata
     });
-    if (!response?.ok) throw new Error('fulfillment email API rejected delivery');
+    let response;
+    let transportError;
+    try {
+      response = await this.fetchImpl(this.endpoint, {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          authorization: `Bearer ${this.apiKey}`,
+          'content-type': 'application/json',
+          accept: 'application/json'
+        },
+        body,
+        signal: AbortSignal.timeout(15000)
+      });
+    } catch (error) {
+      transportError = error;
+    }
+    if (!response?.ok) {
+      if (response?.status >= 400 && response.status < 500 && response.status !== 408)
+        throw new Error('fulfillment email API rejected delivery');
+      throw Object.assign(new Error('fulfillment email acceptance unconfirmed', { cause: transportError }), {
+        code: 'EMAIL_ACCEPTANCE_UNCONFIRMED'
+      });
+    }
     const data = await response.json().catch(() => ({}));
     return { id: data.id ?? data.messageId ?? 'accepted' };
   }
@@ -321,6 +335,10 @@ export class AutomatedFulfillment {
     return run;
   }
 
+  async resume(purchase) {
+    return this.fulfill(purchase);
+  }
+
   async fulfillSerialized(purchase) {
     if (!purchase || !EVENT_ID_PATTERN.test(purchase.eventId ?? '')
         || typeof purchase.sessionId !== 'string' || purchase.sessionId.length === 0
@@ -343,21 +361,23 @@ export class AutomatedFulfillment {
       return { status: 'refused', reason, duplicate: false, record };
     };
 
-    if (this.heldSkus.has(purchase.sku)) return logRefusal('held_sku');
-    const entry = this.manifest.get(purchase.sku);
-    if (!entry) return logRefusal('unknown_sku');
-    if (purchase.fulfillmentMode !== 'automated')
-      return logRefusal('offer_not_configured_for_automated_fulfillment');
-
     const prior = await this.deliveryLog.recordsForEvent(purchase.eventId);
     const delivered = prior.find((record) => record.outcome === 'delivered');
     if (delivered) return { status: 'delivered', duplicate: true, record: delivered };
+    const refused = prior.find((record) => record.outcome === 'refused');
+    if (refused) return { status: 'refused', reason: refused.reason, duplicate: true, record: refused };
     for (let index = 0; index < prior.length; index += 1) {
       if (prior[index].outcome !== 'reserved') continue;
       const closed = prior.slice(index + 1).some((record) =>
         ['delivered', 'failed', 'refused'].includes(record.outcome));
       if (!closed) return { status: 'in_progress', duplicate: true, record: prior[index] };
     }
+
+    if (this.heldSkus.has(purchase.sku)) return logRefusal('held_sku');
+    const entry = this.manifest.get(purchase.sku);
+    if (!entry) return logRefusal('unknown_sku');
+    if (purchase.fulfillmentMode !== 'automated')
+      return logRefusal('offer_not_configured_for_automated_fulfillment');
 
     let attachments;
     try {
@@ -390,13 +410,17 @@ export class AutomatedFulfillment {
     let sent;
     try {
       sent = await this.sender.send(payload);
-    } catch {
-      const alert = await this.notifyAlert(base, 'failed', 'sender_failed');
+    } catch (error) {
+      // A timeout or provider error can occur after accepting the email.
+      // Keep its reservation open until an operator can reconcile it.
+      const unconfirmed = error?.code === 'EMAIL_ACCEPTANCE_UNCONFIRMED';
+      const reason = unconfirmed ? 'sender_acceptance_unconfirmed' : 'sender_failed';
+      const alert = await this.notifyAlert(base, 'failed', reason);
       const record = await this.deliveryLog.append({
-        ...base, outcome: 'failed', reason: 'sender_failed',
+        ...base, outcome: unconfirmed ? 'unconfirmed' : 'failed', reason,
         deliverables: deliverableHashes, alert
       });
-      return { status: 'failed', reason: 'sender_failed', duplicate: false, record };
+      return { status: unconfirmed ? 'in_progress' : 'failed', reason, duplicate: false, record };
     }
 
     const record = await this.deliveryLog.append({
