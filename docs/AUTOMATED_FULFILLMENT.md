@@ -22,6 +22,18 @@ purchases whose deliverable is a real, hash-declared file:
     records include the Stripe event ID, checkout session ID, SKU,
     deliverable hashes, a hash of the recipient address, and a hash of the
     recipient domain. The full buyer email is never written to the log.
+  - an operator alert sink (`CaptureAlertSink` for tests/development,
+    `HttpAlertSink` for an HTTPS JSON alert API configured by
+    environment): every `failed` or `refused` outcome fires exactly one
+    alert, and the delivery-log record for that outcome carries the
+    alert's `{attempted, delivered}` result. Alert payloads use the
+    log's privacy shape (no buyer email). A sink failure is recorded and
+    never changes the fulfillment outcome.
+- The five expansion-pack PDFs are declared in the manifest module
+  (`COLORING_PACK_FILES`, plus `COLORING_PACK_BUNDLE_FILES` for the
+  all-five-packs bundle) with byte counts and SHA-256 hashes copied from
+  the same private manifest as the books. They are not manifest entries
+  yet — see "Scope truth".
 - `api/stripe-webhook.mjs` still verifies the raw Stripe signature and the
   trusted offer (account, mode, payment link, price, amount, currency,
   SKU, quantity, paid status, and buyer) through the existing verifier
@@ -50,7 +62,10 @@ No delivery is produced when:
 Refusals and sender failures are recorded in the delivery log. A sender
 failure returns HTTP 503 to Stripe so the event can be retried; the log's
 explicit `failed` record closes the reservation and permits that retry,
-while a `delivered` record is terminal for the event.
+while a `delivered` record is terminal for the event. When an alert sink
+is configured, each refusal and failure also fires an operator alert at
+the moment it is recorded — a failed delivery is an active incident,
+not a log line waiting to be noticed.
 
 ## Scope truth
 
@@ -61,6 +76,17 @@ SHA-256 have first been verified. Offers without such an entry remain
 manual. In particular, this build does not invent packages for
 FacturForge, Monetized MCP, Phase-Space Navigator, or Symplectic WASM SDK,
 and it does not wire either held SKU.
+
+The expansion packs are the one deliberate half-step: their deliverable
+files are verified and declared (`COLORING_PACK_FILES`), but they have
+no manifest entries, because the Stripe dashboard record carries no
+distinct commerce SKU for any pack — all six pack payment links share a
+single metadata tag (`glitch-expansion-packs-1.0.0`) where every book
+link carries its own distinct SKU. An entry keyed by an invented SKU
+could never match a verified purchase, so pack wiring waits for the
+SKU-assignment step in the checklist below; until then a pack purchase
+is refused by the engine as `unknown_sku` and fulfilled by the manual
+fallback in the private repo's runbook.
 
 The coloring-books copy now says the wired PDFs are "delivered by email
 automatically on payment." That sentence describes what this code does
@@ -79,17 +105,18 @@ before until then.
 ## Operator go-live checklist
 
 1. Provision a private, persistent Node 22+ host for `server.mjs` behind an HTTPS reverse proxy that forwards the unmodified raw request body and the `Stripe-Signature` header to `/api/stripe/webhook`. Do not use GitHub Pages or the static Vercel mirrors for this route.
-2. Place the five PDFs from `sa6ag9/glitch-books-private` in a private goods directory under the exact filenames declared in `api/fulfillment-manifest.mjs`; before starting, verify every file against that repo's `SHA256-MANIFEST.json` and run its `tools/verify_fulfillment.py` against the new site tree.
+2. Place the PDFs for every wired SKU from `sa6ag9/glitch-books-private` in a private goods directory under the exact filenames declared in `api/fulfillment-manifest.mjs` (the five book PDFs today; all ten book + pack PDFs once the pack entries land in step 4b); before starting, verify every file against that repo's `SHA256-MANIFEST.json` and run its `tools/verify_fulfillment.py` against the new site tree.
 3. Create a private, process-owned, persistent purchase-ledger directory (POSIX mode `0700`) and set `SAVAGE_PURCHASE_LEDGER_DIR`; set `SAVAGE_DELIVERY_LOG_DIR` to a private persistent directory (or omit it to use the `delivery-log` subdirectory of the purchase ledger).
 4. Build `SAVAGE_STRIPE_PRODUCTS_JSON` from Stripe dashboard records for the one selling account and mode: exact `accountId`, `paymentLinkId`, `priceId`, `amountTotal`, `currency`, and `sku` for every offer on the endpoint. Set the six coloring SKUs to `fulfillmentMode: "automated"`; never set either held SKU to `automated`; keep every other offer `manual` unless its own verified manifest entry exists.
+4b. Expansion packs (when wiring them): assign each pack its own distinct SKU in the Stripe dashboard record first (payment-link metadata, mirroring how the book links carry theirs — today all six pack links share the single tag `glitch-expansion-packs-1.0.0`, which cannot key distinct deliverables). Then add the six manifest entries from `COLORING_PACK_FILES` / `COLORING_PACK_BUNDLE_FILES` under those exact SKUs, place the five pack PDFs per step 2, and set the pack offers to `fulfillmentMode: "automated"` in the catalog. Never key a manifest entry by a SKU that does not exist in the dashboard record.
 5. Set `STRIPE_WEBHOOK_SECRET` to the secret of the Stripe endpoint created in step 9 and `STRIPE_API_READ_KEY` to a server-only restricted read key for the same account and mode.
 6. Set `SAVAGE_FULFILLMENT_GOODS_DIR` to the private goods directory from step 2.
-7. Configure the production email sender: `FULFILLMENT_EMAIL_SENDER=http`, `FULFILLMENT_EMAIL_API_URL` set to the provider's HTTPS JSON endpoint, `FULFILLMENT_EMAIL_API_KEY` set to its server-only credential, and `FULFILLMENT_EMAIL_FROM` set to the studio mailbox. `capture` is for tests and development only and must not be used in production.
+7. Configure the production email sender: `FULFILLMENT_EMAIL_SENDER=http`, `FULFILLMENT_EMAIL_API_URL` set to the provider's HTTPS JSON endpoint, `FULFILLMENT_EMAIL_API_KEY` set to its server-only credential, and `FULFILLMENT_EMAIL_FROM` set to the studio mailbox. `capture` is for tests and development only and must not be used in production. Configure the operator alert sink the same way: `FULFILLMENT_ALERT_SINK=http`, `FULFILLMENT_ALERT_API_URL` set to the alert endpoint, and `FULFILLMENT_ALERT_API_KEY` set to its server-only credential, so every `failed`/`refused` delivery pages a human instead of waiting in the log.
 8. Start the service with `npm run start:webhook` under a supervisor; confirm startup completes without a configuration error and that the proxy reaches the service healthily on the configured `HOST` and `PORT`.
 9. In Stripe, register the endpoint URL `https://<your-host>/api/stripe/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `charge.refunded`; put that endpoint's signing secret in step 5's variable and restart the service.
 10. Prove test mode first with a test-mode catalog and secrets: buy one coloring book, confirm exactly one email with the hash-correct PDF arrives, replay the same event and confirm no second email, then refund and confirm the purchase claim is revoked. Inspect the purchase ledger and the hash-chained delivery log after each step.
 11. Only after the test-mode proof passes, replace the catalog and secrets with the live account's records, restart, and repeat one controlled live verification before promoting the automatic-delivery copy as operationally live.
-12. Monitor the delivery log for `refused` and `failed` outcomes and the purchase ledger for purchases without a matching delivery record; treat either as an operator incident, not as a completed sale.
+12. Monitor the delivery log for `refused` and `failed` outcomes and the purchase ledger for purchases without a matching delivery record; treat either as an operator incident, not as a completed sale. With the alert sink configured (step 7) each such outcome also fires an alert when it is recorded; an alert whose log record shows `alert.delivered: false` means the alert path itself is down and is an incident of its own.
 
 ## Offline verification
 

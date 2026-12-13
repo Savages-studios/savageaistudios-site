@@ -201,20 +201,118 @@ export function createEmailSenderFromEnv(env = process.env) {
   throw new Error('FULFILLMENT_EMAIL_SENDER must be explicitly set to http or capture');
 }
 
+/**
+ * Operator alert sinks. A failed or refused fulfillment must reach a
+ * human actively, not wait to be noticed in the delivery log: the engine
+ * fires one alert per failed/refused outcome and records the alert's
+ * outcome inside the delivery-log record itself. Alert payloads carry
+ * the same privacy shape as the log — event, session, SKU, outcome,
+ * reason, recipient domain hash — never the buyer email address.
+ * Alerting is best-effort by design: a sink failure is recorded in the
+ * log record and never changes the fulfillment outcome (a sender
+ * failure still answers 503 so Stripe retries).
+ */
+
+/** Test/development alert sink. It captures alerts and sends nothing. */
+export class CaptureAlertSink {
+  constructor() {
+    this.alerts = [];
+  }
+
+  async alert(payload) {
+    const id = `capture-alert-${this.alerts.length + 1}`;
+    this.alerts.push(payload);
+    return { id, captured: true };
+  }
+}
+
+/**
+ * Production-shaped alert sink backed by a JSON HTTP API — the same
+ * pattern as HttpEmailSender. The endpoint and credential are supplied
+ * by the deployment environment, never committed to this repository.
+ */
+export class HttpAlertSink {
+  constructor({ endpoint, apiKey, fetchImpl = fetch } = {}) {
+    if (typeof endpoint !== 'string' || !/^https:\/\//.test(endpoint))
+      throw new Error('HTTPS fulfillment alert API endpoint required');
+    if (typeof apiKey !== 'string' || apiKey.length < 8)
+      throw new Error('fulfillment alert API key required');
+    this.endpoint = endpoint;
+    this.apiKey = apiKey;
+    this.fetchImpl = fetchImpl;
+  }
+
+  async alert(payload) {
+    const response = await this.fetchImpl(this.endpoint, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${this.apiKey}`,
+        'content-type': 'application/json',
+        accept: 'application/json'
+      },
+      body: JSON.stringify({ event: 'fulfillment_alert', ...payload }),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response?.ok) throw new Error('fulfillment alert API rejected the alert');
+    const data = await response.json().catch(() => ({}));
+    return { id: data.id ?? data.messageId ?? 'accepted' };
+  }
+}
+
+export function createAlertSinkFromEnv(env = process.env) {
+  const mode = env.FULFILLMENT_ALERT_SINK;
+  if (mode === undefined || mode === '' || mode === 'none') return null;
+  if (mode === 'capture') return new CaptureAlertSink();
+  if (mode === 'http') {
+    return new HttpAlertSink({
+      endpoint: env.FULFILLMENT_ALERT_API_URL,
+      apiKey: env.FULFILLMENT_ALERT_API_KEY
+    });
+  }
+  throw new Error('FULFILLMENT_ALERT_SINK must be one of http, capture or none');
+}
+
 export class AutomatedFulfillment {
-  constructor({ manifest, goodsDirectory, deliveryLog, sender, heldSkus = new Set() } = {}) {
+  constructor({ manifest, goodsDirectory, deliveryLog, sender, heldSkus = new Set(),
+                alertSink = null } = {}) {
     validateFulfillmentManifest(manifest, heldSkus);
     if (!isAbsolute(goodsDirectory)) throw new Error('absolute fulfillment goods directory required');
     if (!deliveryLog || typeof deliveryLog.append !== 'function'
         || typeof deliveryLog.recordsForEvent !== 'function')
       throw new Error('delivery log required');
     if (!sender || typeof sender.send !== 'function') throw new Error('email sender required');
+    if (alertSink !== null && typeof alertSink?.alert !== 'function')
+      throw new Error('alert sink must provide alert()');
     this.manifest = new Map(manifest.map((entry) => [entry.sku, entry]));
     this.goodsDirectory = goodsDirectory;
     this.deliveryLog = deliveryLog;
     this.sender = sender;
+    this.alertSink = alertSink;
     this.heldSkus = heldSkus;
     this.queue = Promise.resolve();
+  }
+
+  /**
+   * Fire the operator alert for a failed/refused outcome. Returns the
+   * {attempted, delivered} pair recorded in the delivery-log record.
+   * Never throws: alerting must not change a fulfillment outcome.
+   */
+  async notifyAlert(base, outcome, reason) {
+    if (!this.alertSink) return { attempted: false, delivered: false };
+    try {
+      await this.alertSink.alert({
+        kind: outcome === 'failed' ? 'fulfillment_failed' : 'fulfillment_refused',
+        eventId: base.eventId,
+        sessionId: base.sessionId,
+        sku: base.sku,
+        outcome,
+        reason,
+        recipientDomainHash: base.recipientDomainHash
+      });
+      return { attempted: true, delivered: true };
+    } catch {
+      return { attempted: true, delivered: false };
+    }
   }
 
   async fulfill(purchase) {
@@ -238,8 +336,9 @@ export class AutomatedFulfillment {
       recipientDomainHash: recipientDomainHash(purchase.customerEmail)
     };
     const logRefusal = async (reason, deliverables = []) => {
+      const alert = await this.notifyAlert(base, 'refused', reason);
       const record = await this.deliveryLog.append({
-        ...base, outcome: 'refused', reason, deliverables
+        ...base, outcome: 'refused', reason, deliverables, alert
       });
       return { status: 'refused', reason, duplicate: false, record };
     };
@@ -292,8 +391,10 @@ export class AutomatedFulfillment {
     try {
       sent = await this.sender.send(payload);
     } catch {
+      const alert = await this.notifyAlert(base, 'failed', 'sender_failed');
       const record = await this.deliveryLog.append({
-        ...base, outcome: 'failed', reason: 'sender_failed', deliverables: deliverableHashes
+        ...base, outcome: 'failed', reason: 'sender_failed',
+        deliverables: deliverableHashes, alert
       });
       return { status: 'failed', reason: 'sender_failed', duplicate: false, record };
     }

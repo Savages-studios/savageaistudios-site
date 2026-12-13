@@ -7,14 +7,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   AutomatedFulfillment,
+  CaptureAlertSink,
   CaptureEmailSender,
   DeliveryLog,
+  HttpAlertSink,
   HttpEmailSender,
-  recipientDomainHash
+  createAlertSinkFromEnv,
+  recipientDomainHash,
+  validateFulfillmentManifest
 } from '../api/fulfillment.mjs';
 import {
   AUTOMATED_FULFILLMENT_MANIFEST,
   COLORING_BOOK_FILES,
+  COLORING_PACK_BUNDLE_FILES,
+  COLORING_PACK_FILES,
   HELD_FULFILLMENT_SKUS
 } from '../api/fulfillment-manifest.mjs';
 import { createStripeWebhookRoute } from '../api/stripe-webhook.mjs';
@@ -24,7 +30,7 @@ const HONEY_SKU = 'COMM-20260908-MARKETPLACE-BASSO-AND-THE-HONEY-BEES-COLORING-B
 const PACK_SKU = 'FIXTURE-DIGITAL-PACK';
 const HELD_SKU = 'COMM-20260908-MARKETPLACE-FACTURFORGE-PRO-PACK-49';
 
-async function fixture(t) {
+async function fixture(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), 'savage-automated-fulfillment-'));
   const goods = join(root, 'goods');
   const logDirectory = join(root, 'delivery-log');
@@ -62,13 +68,14 @@ async function fixture(t) {
       ]
     }
   ];
-  const sender = new CaptureEmailSender();
+  const sender = options.sender ?? new CaptureEmailSender();
+  const alertSink = options.alertSink ?? null;
   const deliveryLog = new DeliveryLog(logDirectory);
   const fulfillment = new AutomatedFulfillment({
-    manifest, goodsDirectory: goods, deliveryLog, sender,
+    manifest, goodsDirectory: goods, deliveryLog, sender, alertSink,
     heldSkus: HELD_FULFILLMENT_SKUS
   });
-  return { root, goods, logDirectory, honey, pack, license, sender, deliveryLog, fulfillment };
+  return { root, goods, logDirectory, honey, pack, license, sender, alertSink, deliveryLog, fulfillment };
 }
 
 const purchase = (overrides = {}) => ({
@@ -296,4 +303,121 @@ test('webhook route delivers once, rejects bad signatures, and logs unknown/held
   const reasons = (await f.deliveryLog.records())
     .filter((record) => record.outcome === 'refused').map((record) => record.reason);
   assert.deepEqual(reasons, ['unknown_sku', 'held_sku']);
+});
+
+test('expansion-pack declarations match the private repo manifest values', () => {
+  // Values recorded in sa6ag9/glitch-books-private/SHA256-MANIFEST.json;
+  // that repo's verifier proves the PDFs themselves against them.
+  const expected = {
+    rain: ['glitch-rain-expansion-pack.pdf',
+      '3e1f4ba88762d1e1337296b7f696c50abb56f5bfa1b9370b331b8f4a370e41f8', 1599216],
+    honey: ['glitch-honey-expansion-pack.pdf',
+      'c9b02b2a09811822ce71d26c101b16d46789a55a923fc4a28512bda5d7594a84', 1861323],
+    moon: ['glitch-moon-expansion-pack.pdf',
+      '3a782b4dfcd41264bebf15b25554a823081d0f02d103004ff038d3cd65835f14', 1537169],
+    bridge: ['glitch-bridge-expansion-pack.pdf',
+      'ad15da2edde5aaf89735d57edfe7c3480651487b9ebe4bbaba48b4e80df5bde9', 2179186],
+    bird: ['glitch-bird-expansion-pack.pdf',
+      '73e42bccba9e465fdb159cc6a3981c0d33edbbc24131dc270a63c52d72307a74', 1690766]
+  };
+  for (const [key, [path, sha, bytes]] of Object.entries(expected)) {
+    assert.equal(COLORING_PACK_FILES[key].path, path);
+    assert.equal(COLORING_PACK_FILES[key].sha256, sha);
+    assert.equal(COLORING_PACK_FILES[key].bytes, bytes);
+  }
+  assert.deepEqual(COLORING_PACK_BUNDLE_FILES.map((file) => file.path),
+    Object.values(expected).map(([path]) => path));
+  // The declarations are not wired entries yet (no distinct pack SKUs
+  // exist in the Stripe record), and they compose into a valid manifest
+  // shape for the day the SKUs are assigned.
+  const wiredSkus = new Set(AUTOMATED_FULFILLMENT_MANIFEST.map((entry) => entry.sku));
+  for (const file of COLORING_PACK_BUNDLE_FILES)
+    assert.equal([...wiredSkus].some((sku) => sku.includes(file.path)), false);
+  assert.doesNotThrow(() => validateFulfillmentManifest([{
+    sku: 'FIXTURE-PACK-ENTRY', productName: 'Fixture Pack',
+    deliverables: [COLORING_PACK_FILES.rain]
+  }]));
+});
+
+test('sender failure fires the alert sink and the failed record carries the alert outcome', async (t) => {
+  const alertSink = new CaptureAlertSink();
+  const f = await fixture(t, {
+    alertSink,
+    sender: { async send() { throw new Error('provider down'); } }
+  });
+  const result = await f.fulfillment.fulfill(purchase({
+    eventId: 'evt_alert_failure', sessionId: 'cs_test_alert_failure'
+  }));
+  assert.equal(result.status, 'failed');
+  assert.equal(alertSink.alerts.length, 1);
+  assert.equal(alertSink.alerts[0].kind, 'fulfillment_failed');
+  assert.equal(alertSink.alerts[0].sku, HONEY_SKU);
+  assert.equal(JSON.stringify(alertSink.alerts[0]).includes('buyer@example.invalid'), false,
+    'alert payload must never carry the buyer email');
+  const failed = (await f.deliveryLog.records())
+    .find((record) => record.outcome === 'failed');
+  assert.deepEqual(failed.alert, { attempted: true, delivered: true });
+});
+
+test('refusals fire the alert sink; without a sink the record shows no attempt', async (t) => {
+  const alertSink = new CaptureAlertSink();
+  const f = await fixture(t, { alertSink });
+  const refused = await f.fulfillment.fulfill(purchase({
+    eventId: 'evt_alert_refusal', sessionId: 'cs_test_alert_refusal', sku: 'UNKNOWN-SKU-404'
+  }));
+  assert.equal(refused.status, 'refused');
+  assert.equal(alertSink.alerts.length, 1);
+  assert.equal(alertSink.alerts[0].kind, 'fulfillment_refused');
+  assert.equal(alertSink.alerts[0].reason, 'unknown_sku');
+  assert.deepEqual(refused.record.alert, { attempted: true, delivered: true });
+
+  const g = await fixture(t);
+  const quiet = await g.fulfillment.fulfill(purchase({
+    eventId: 'evt_quiet_refusal', sessionId: 'cs_test_quiet_refusal', sku: 'UNKNOWN-SKU-404'
+  }));
+  assert.equal(quiet.status, 'refused');
+  assert.deepEqual(quiet.record.alert, { attempted: false, delivered: false });
+});
+
+test('a throwing alert sink never changes the fulfillment outcome', async (t) => {
+  const f = await fixture(t, {
+    alertSink: { async alert() { throw new Error('alert provider down'); } },
+    sender: { async send() { throw new Error('provider down'); } }
+  });
+  const result = await f.fulfillment.fulfill(purchase({
+    eventId: 'evt_alert_sink_down', sessionId: 'cs_test_alert_sink_down'
+  }));
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'sender_failed');
+  assert.deepEqual(result.record.alert, { attempted: true, delivered: false });
+});
+
+test('HTTP alert sink posts the alert as JSON through an injected fetch only', async () => {
+  let request;
+  const sink = new HttpAlertSink({
+    endpoint: 'https://alerts.example.invalid/hook',
+    apiKey: 'fixture-alert-key',
+    fetchImpl: async (url, options) => {
+      request = { url, options };
+      return { ok: true, json: async () => ({ id: 'alert_fixture' }) };
+    }
+  });
+  const result = await sink.alert({
+    kind: 'fulfillment_failed', eventId: 'evt_fixture', sku: HONEY_SKU,
+    outcome: 'failed', reason: 'sender_failed', recipientDomainHash: 'a'.repeat(64)
+  });
+  assert.equal(result.id, 'alert_fixture');
+  assert.equal(request.url, 'https://alerts.example.invalid/hook');
+  const body = JSON.parse(request.options.body);
+  assert.equal(body.event, 'fulfillment_alert');
+  assert.equal(body.kind, 'fulfillment_failed');
+  assert.equal(request.options.headers.authorization, 'Bearer fixture-alert-key');
+});
+
+test('alert sink env factory: unset is null, capture captures, unknown throws', () => {
+  assert.equal(createAlertSinkFromEnv({}), null);
+  assert.equal(createAlertSinkFromEnv({ FULFILLMENT_ALERT_SINK: 'none' }), null);
+  assert.ok(createAlertSinkFromEnv({ FULFILLMENT_ALERT_SINK: 'capture' }) instanceof CaptureAlertSink);
+  assert.throws(() => createAlertSinkFromEnv({ FULFILLMENT_ALERT_SINK: 'smoke-signals' }),
+    /FULFILLMENT_ALERT_SINK/);
 });
