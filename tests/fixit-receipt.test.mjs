@@ -9,16 +9,16 @@ test('the public Fixit return offers help without confirming payment or granting
   assert.doesNotMatch(receipt, /payment confirmed|It(?:&rsquo;|’|')s yours|download your|instant/i);
   assert.doesNotMatch(receipt, /(?:href|src)\s*=\s*["'][^"']+\.pdf\b|glitch-bridge-book\.pdf/i);
   assert.match(receipt, /<h1>Coloring book delivery<\/h1>/);
-  assert.match(receipt, /delivered by email automatically on payment/i);
-  assert.doesNotMatch(receipt, /manually by email|within one business day/i);
+  assert.match(receipt, /Stripe receipt and keep the order reference for delivery support/i);
+  assert.doesNotMatch(receipt, /automatically on payment|within one business day/i);
   assert.match(receipt, /href="mailto:savagnic@gmail\.com"/);
 });
 
-test('Fixit shows the automated delivery model before checkout', () => {
+test('Fixit keeps its listed price and routes unpublished checkout to inquiries', () => {
   const fixit = catalog.match(/<article[^>]*>\s*<h3>Fixit and the Big Bridge<\/h3>[\s\S]*?<\/article>/)?.[0];
   assert.ok(fixit, 'Fixit offer card');
-  assert.match(fixit, /<p id="fixit-delivery">[^<]*delivered by email automatically on payment/i);
-  assert.doesNotMatch(fixit, /manually by email|within one business day/i);
-  assert.match(fixit, /<a\b[^>]*aria-describedby="fixit-delivery"[^>]*>Buy the PDF<\/a>/);
-  assert.match(catalog, /delivered by email automatically/i);
+  assert.match(fixit, /<p id="fixit-delivery">Ask us about PDF availability or help with an existing order\.<\/p>/);
+  assert.match(fixit, /\$9 · checkout paused/);
+  assert.match(fixit, /<a\b[^>]*href="\.\.\/contact\.html"[^>]*aria-describedby="fixit-delivery"[^>]*>Ask about availability<\/a>/);
+  assert.doesNotMatch(catalog, /delivered by email automatically|buy\.stripe\.com/i);
 });
