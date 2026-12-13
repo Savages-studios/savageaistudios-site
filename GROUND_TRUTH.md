@@ -367,3 +367,12 @@ Remaining gates are **independent security review, actual website webhook deploy
   wired. No Stripe endpoint was registered, no production env was set,
   no pack SKUs were assigned, and no email or alert was sent. Go-live
   remains the operator checklist in `docs/AUTOMATED_FULFILLMENT.md`.
+
+
+## December 13 storefront release — Glitch Coloring Books
+
+The seven Glitch Coloring Books checkout links are paused in this source.
+Glitch product pages and catalog cards keep their prices and route to
+availability inquiries. Order return pages direct existing buyers to
+delivery support. Fulfillment on the live payment receiver remains
+unverified. Other product families retain their existing storefront routes.
