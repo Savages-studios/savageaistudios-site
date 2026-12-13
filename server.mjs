@@ -20,8 +20,14 @@ import {
 import { createGatewayCreditRoutes } from './api/gateway-routes.mjs';
 
 const offers = JSON.parse(process.env.SAVAGE_STRIPE_PRODUCTS_JSON ?? 'null');
+const automatedOffers = Array.isArray(offers)
+  ? offers.filter((offer) => offer?.fulfillmentMode === 'automated')
+  : [];
+if (automatedOffers.some((offer) => offer.livemode === true)
+    && process.env.FULFILLMENT_EMAIL_SENDER !== 'http')
+  throw new Error('Live automated fulfillment requires the HTTPS email sender');
 let fulfillment;
-if (Array.isArray(offers) && offers.some((offer) => offer?.fulfillmentMode === 'automated')) {
+if (automatedOffers.length > 0) {
   const goodsDirectory = process.env.SAVAGE_FULFILLMENT_GOODS_DIR;
   const ledgerDirectory = process.env.SAVAGE_PURCHASE_LEDGER_DIR;
   if (!goodsDirectory) throw new Error('SAVAGE_FULFILLMENT_GOODS_DIR required for automated fulfillment');

@@ -13,6 +13,22 @@ async function withLedgerTurn(key, work) {
   finally { if (ledgerTurns.get(key) === tail) ledgerTurns.delete(key); }
 }
 
+function purchaseForDelivery(purchase, row) {
+  const { sale, fulfillment } = row;
+  if (sale.checkoutSessionId !== purchase.sessionId || sale.buyerEmail !== purchase.customerEmail
+      || sale.sku !== purchase.sku || sale.amountTotal !== purchase.amountTotal
+      || sale.currency !== purchase.currency || sale.accountId !== purchase.accountId
+      || sale.livemode !== purchase.livemode || fulfillment.sourceEventId !== row.eventId
+      || (sale.paymentIntentId && purchase.paymentIntentId && sale.paymentIntentId !== purchase.paymentIntentId))
+    throw new Error('delivery retry conflicts with the original purchase');
+  return {
+    ...purchase,
+    eventId: row.eventId,
+    observedAt: sale.purchasedAt,
+    paymentIntentId: sale.paymentIntentId ?? purchase.paymentIntentId
+  };
+}
+
 async function readRaw(req, max = 256 * 1024) {
   const chunks = [];
   let size = 0;
@@ -196,25 +212,39 @@ export function createStripeWebhookRoute({ signingSecret, stripeApiKey, offers, 
         respond(res, 503, { received: false, error: 'PURCHASE_LEDGER_UNAVAILABLE' });
         return true;
       }
-      // The reported status is the record's own: a redelivery after a
-      // refund reports 'revoked', never a resurrected 'pending'. Automated
-      // delivery is attempted only for the one durable record created for
-      // this checkout session; a duplicate webhook never sends twice.
+      if (outcome.inProgress) {
+        respond(res, 503, { received: false, error: 'PURCHASE_IN_PROGRESS' });
+        return true;
+      }
+      // Resume only through an adapter that can reconcile its own previous
+      // attempts. Use the original sale event even if Stripe sent a new event
+      // ID for this Checkout Session.
       const recordedStatus = outcome.revoked ? 'revoked' : outcome.row?.fulfillment?.status ?? 'pending';
-      if (purchase.fulfillmentMode !== 'automated' || outcome.duplicate || outcome.revoked) {
+      if (purchase.fulfillmentMode !== 'automated' || outcome.row?.fulfillment?.method !== 'automated'
+          || outcome.revoked) {
         respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: outcome.duplicate,
                             fulfillmentStatus: recordedStatus });
         return true;
       }
       let delivery;
       try {
-        delivery = await fulfillment.fulfill(purchase);
+        if (typeof fulfillment?.fulfill !== 'function') throw new Error('fulfillment adapter unavailable');
+        const deliver = outcome.duplicate ? fulfillment.resume : fulfillment.fulfill;
+        delivery = outcome.duplicate && typeof deliver !== 'function'
+          ? null
+          : await deliver.call(fulfillment, purchaseForDelivery(purchase, outcome.row));
       } catch {
         respond(res, 503, { received: false, error: 'FULFILLMENT_UNAVAILABLE' });
         return true;
       }
-      if (delivery.status === 'delivered') {
+      if (delivery === null && outcome.duplicate) {
         respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: outcome.duplicate,
+                            fulfillmentStatus: recordedStatus });
+      } else if (typeof delivery?.status !== 'string') {
+        respond(res, 503, { received: false, error: 'FULFILLMENT_UNAVAILABLE' });
+      } else if (delivery.status === 'delivered') {
+        respond(res, 200, { received: true, recorded: outcome.recorded,
+                            duplicate: outcome.duplicate || delivery.duplicate === true,
                             fulfillmentStatus: 'delivered' });
       } else if (delivery.status === 'in_progress') {
         respond(res, 200, { received: true, recorded: outcome.recorded, duplicate: true,

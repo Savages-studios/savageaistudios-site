@@ -500,6 +500,11 @@ export function createFulfillmentDispatcher({ fileFulfillment, gatewayFulfillmen
       if (fileFulfillment) return fileFulfillment.fulfill(purchase);
       return { status: 'refused', reason: 'unknown_sku', duplicate: false };
     },
+    async resume(purchase) {
+      // Gateway's first access token is recoverable only by operator reissue.
+      if (gatewayTierForSku(purchase.sku) || typeof fileFulfillment?.resume !== 'function') return null;
+      return fileFulfillment.resume(purchase);
+    },
     async applyReversal(reversal) {
       return gatewayFulfillment.applyReversal(reversal);
     }

@@ -37,12 +37,14 @@ purchases whose deliverable is a real, hash-declared file:
 - `api/stripe-webhook.mjs` still verifies the raw Stripe signature and the
   trusted offer (account, mode, payment link, price, amount, currency,
   SKU, quantity, paid status, and buyer) through the existing verifier
-  before fulfillment can run. Automated delivery is attempted only when
-  the existing purchase ledger creates the session's one durable record;
-  duplicate events therefore cannot send a second copy.
+  before fulfillment can run. Every attempt uses the original event ID
+  from the Checkout Session's durable ledger record. A retry can resume
+  the file adapter when the earlier send was explicitly rejected, even
+  if Stripe delivers a different event ID for the same session.
 - `server.mjs` constructs the fulfillment engine only when at least one
   configured offer declares `fulfillmentMode: "automated"` and the
   required private goods, ledger, and email environment is present.
+  Live automation requires the HTTPS email sender.
 
 ## Fail-closed behavior
 
@@ -59,13 +61,14 @@ No delivery is produced when:
   manifest SHA-256;
 - the delivery log's hash chain does not verify.
 
-Refusals and sender failures are recorded in the delivery log. A sender
-failure returns HTTP 503 to Stripe so the event can be retried; the log's
-explicit `failed` record closes the reservation and permits that retry,
-while a `delivered` record is terminal for the event. When an alert sink
-is configured, each refusal and failure also fires an operator alert at
-the moment it is recorded — a failed delivery is an active incident,
-not a log line waiting to be noticed.
+The delivery log records refusals and sender failures. An explicit
+email-service rejection returns HTTP 503 to Stripe. Its `failed`
+record closes the reservation and permits a retry. `delivered`
+and `refused` are terminal. If the result is ambiguous, the log
+records `unconfirmed` and keeps the reservation open for operator
+reconciliation. A replay cannot resend that email while the original
+attempt may have succeeded. The configured alert sink reports these
+incidents at the time they are recorded.
 
 ## Scope truth
 
@@ -88,19 +91,19 @@ SKU-assignment step in the checklist below; until then a pack purchase
 is refused by the engine as `unknown_sku` and fulfilled by the manual
 fallback in the private repo's runbook.
 
-The coloring-books copy now says the wired PDFs are "delivered by email
-automatically on payment." That sentence describes what this code does
-once the operator checklist below has been executed. It is not a claim
-that the endpoint is live today.
+The coloring-book pages currently offer availability inquiries and
+support for existing orders. Each purchase offer stays paused until its
+production delivery path is evidenced.
 
 ## Deployment truth
 
-**The webhook endpoint is not live.** The public apex is static hosting;
-the Vercel mirrors do not execute this Node route. No automated delivery
-can happen until an operator deploys `server.mjs` (or an equivalent host
-for `createStripeWebhookRoute`) with its environment and registers the
-endpoint with Stripe. Money and delivery remain exactly as manual as
-before until then.
+The public apex uses static hosting. The December 13 readback found the
+site-shaped Stripe endpoint disabled and an enabled endpoint at a
+separate deployment whose source and delivery configuration were
+unavailable for verification. Automated delivery through this code
+requires a reachable deployment of `server.mjs` or
+`createStripeWebhookRoute`, its operator configuration, and a verified
+Stripe registration.
 
 ## Operator go-live checklist
 
