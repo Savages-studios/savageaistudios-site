@@ -376,3 +376,11 @@ Glitch product pages and catalog cards keep their prices and route to
 availability inquiries. Order return pages direct existing buyers to
 delivery support. Fulfillment on the live payment receiver remains
 unverified. Other product families retain their existing storefront routes.
+
+
+## December 13 storefront release — remaining product families
+
+The other 18 checkout links are paused in this source. All 25 reviewed
+storefront offers now show their listed price and an availability inquiry.
+The Glitch buyer support pages remain in place. Paid checkout will need
+verified production fulfillment before the links return.
