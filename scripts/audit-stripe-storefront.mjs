@@ -44,7 +44,6 @@ export async function collectStorefrontCheckoutLinks(root) {
     }
   }
   await walk(base);
-  if (found.size === 0) error('no_checkout_links_found');
   return [...found].sort(([a], [b]) => a.localeCompare(b))
     .map(([url, paths]) => ({ url, pages: [...paths].sort() }));
 }
@@ -70,8 +69,8 @@ export function validateStorefrontAuditConfig(env) {
   return { accountId, livemode: mode === 'live', readKey, offers };
 }
 
-async function stripeGet(path, key) {
-  const response = await fetch('https://api.stripe.com/v1/' + path, {
+async function stripeGet(path, key, fetchImpl) {
+  const response = await fetchImpl('https://api.stripe.com/v1/' + path, {
     method: 'GET',
     headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' },
     redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000),
@@ -83,10 +82,11 @@ async function stripeGet(path, key) {
   return data;
 }
 
-export async function auditStorefrontOffers(env = process.env) {
+export async function auditStorefrontOffers(env = process.env, fetchImpl = fetch) {
   const { accountId, livemode, readKey, offers } = validateStorefrontAuditConfig(env);
   const checkoutLinks = await collectStorefrontCheckoutLinks(env.SAVAGE_STOREFRONT_ROOT ?? process.cwd());
-  const account = await stripeGet('account', readKey);
+  if (checkoutLinks.length === 0) error('no_checkout_links_found');
+  const account = await stripeGet('account', readKey, fetchImpl);
   if (account.object !== 'account' || account.id !== accountId)
     error('authenticated_stripe_account_mismatch');
 
@@ -95,7 +95,7 @@ export async function auditStorefrontOffers(env = process.env) {
   for (let page = 0; page < 100; page++) {
     const query = 'payment_links?limit=100'
       + (cursor ? '&starting_after=' + encodeURIComponent(cursor) : '');
-    const result = await stripeGet(query, readKey);
+    const result = await stripeGet(query, readKey, fetchImpl);
     if (result.object !== 'list' || !Array.isArray(result.data)
         || typeof result.has_more !== 'boolean') error('invalid_provider_link_page');
     for (const link of result.data) {
@@ -123,15 +123,20 @@ export async function auditStorefrontOffers(env = process.env) {
       if (!offer) status = 'no_trusted_fulfillment_mapping';
       else {
         sku = offer.sku;
-        const lines = await stripeGet('payment_links/' + link.id + '/line_items?limit=2', readKey);
-        const item = lines?.data?.[0];
-        const price = item?.price;
-        status = lines.object === 'list' && lines.has_more === false
-          && Array.isArray(lines.data) && lines.data.length === 1
-          && item.quantity === 1 && price?.id === offer.priceId
-          && price?.unit_amount === offer.amountTotal
-          && price?.currency === offer.currency
-          ? 'authenticated_link_price_and_catalog_match' : 'provider_offer_terms_mismatch';
+        if (link.metadata?.sku !== sku) status = 'provider_checkout_sku_mismatch';
+        else if (link.allow_promotion_codes || link.automatic_tax?.enabled || link.optional_items?.length)
+          status = 'provider_offer_terms_mismatch';
+        else {
+          const lines = await stripeGet('payment_links/' + link.id + '/line_items?limit=2', readKey, fetchImpl);
+          const item = lines?.data?.[0];
+          const price = item?.price;
+          status = lines.object === 'list' && lines.has_more === false
+            && Array.isArray(lines.data) && lines.data.length === 1
+            && item.quantity === 1 && price?.id === offer.priceId
+            && price?.active === true && price?.livemode === livemode && price?.type === 'one_time'
+            && price?.unit_amount === offer.amountTotal && price?.currency === offer.currency
+            ? 'authenticated_link_price_and_catalog_match' : 'provider_offer_terms_mismatch';
+        }
       }
     }
     results.push({ url, pages, sku, status });

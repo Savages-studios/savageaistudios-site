@@ -367,3 +367,47 @@ Remaining gates are **independent security review, actual website webhook deploy
   wired. No Stripe endpoint was registered, no production env was set,
   no pack SKUs were assigned, and no email or alert was sent. Go-live
   remains the operator checklist in `docs/AUTOMATED_FULFILLMENT.md`.
+
+## 2026-12-13 update — storefront checkout availability reconciled
+
+Authenticated account readback matched the canonical live account ID and
+owner email in the December 2 record. That account returned 36 active and
+62 inactive payment links. Of the 25 distinct checkout URLs in
+the storefront at `d74b4d35963742a119b9dd2fe2ceb2cdd9399682`, 21 matched
+active links on that account by exact URL and Payment Link ID. Each had one
+active product and price with the listed one-time USD amount. This readback
+supersedes the earlier registry ownership assumptions for those URLs.
+
+Four URLs belong to the same account and are inactive. Checkout for the
+three Actor Gateway Credits tiers and the $49 Glitch Complete Set is
+paused in this source. The $29 All Five Books bundle is also paused:
+its active Stripe link has only `metadata.build`. Stripe copies the
+Payment Link metadata to each Checkout Session and this site's webhook
+requires the signed session `metadata.sku` to be
+`COLORING-BOOKS-BUNDLE-29`. An offline replay with the link's actual
+metadata returned HTTP 400 before any purchase or delivery record. The
+control fixture with the required SKU recorded the purchase and reached
+the delivery adapter. The private manual incident runbook remains
+available for existing buyers.
+
+The first pass left 20 checkout URLs with active canonical account
+readback. The follow-up below covers those 20 and explains the expanded
+storefront hold.
+
+## 2026-12-13 follow-up — checkout delivery readiness
+
+The 20 links each specified one active product and price, quantity one,
+and the listed one-time USD amount. The signed-webhook replay used the
+provider's metadata and a local fixture signature. Six offers lacked
+the required SKU and were rejected before recording. Nine recorded a
+pending manual order, including the FacturForge pack with a separate
+operator provisioning adapter. Five coloring books reached the capture
+sender with hash-verified PDFs. The account returned zero completed
+Checkout Sessions for each of the 20 links.
+
+Stripe shows the site-shaped endpoint disabled. The only enabled
+destination is a separate deployment. Its source, event processing,
+and fulfillment could not be verified. The local storefront therefore
+uses availability inquiries for all 25 reviewed offers and retains their
+listed prices. The coloring-book return pages direct existing buyers to
+delivery support.
