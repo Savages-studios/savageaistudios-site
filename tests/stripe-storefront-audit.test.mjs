@@ -1,16 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { collectStorefrontCheckoutLinks, validateStorefrontAuditConfig } from '../scripts/audit-stripe-storefront.mjs';
 
-test('inventory scans the actual checked-out storefront rather than an invented catalog', async t => {
+test('the Glitch inquiry release retains other storefront checkouts and removes Glitch checkouts', async () => {
   const rows = await collectStorefrontCheckoutLinks(process.cwd());
-  t.diagnostic('actual unique Stripe checkout links in checked-out HTML: ' + rows.length);
-  assert.ok(rows.length >= 19, 'real storefront should contain many distinct checkout URLs');
-  assert.ok(rows.some(row => row.url === 'https://buy.stripe.com/7sYaEWdJW9cAeLogxW4Ni01'));
-  assert.ok(rows.every(row => row.pages.length > 0));
-  assert.equal(new Set(rows.map(row => row.url)).size, rows.length);
-  // This only proves site HTML inventory, not that any Stripe link is live.
+  assert.equal(rows.length, 18);
+  assert.ok(rows.every(({ pages }) => pages.length > 0 && pages.every(page =>
+    !page.startsWith('coloring-books/') && page !== 'products/coloring-books-bundle-29/index.html')));
+  const catalog = await readFile(new URL('../catalog/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(catalog, /every product with a live checkout|each listing carries its catalog price and its live buy link/i);
+  const start = catalog.indexOf('<h2>Coloring Books</h2>');
+  assert.notEqual(start, -1);
+  const section = catalog.slice(start, catalog.indexOf('</section>', start));
+  assert.doesNotMatch(section, /buy\.stripe\.com/);
+  assert.equal((section.match(/href="\.\.\/contact\.html" aria-label="Ask about availability — /g) || []).length, 7);
+  const bundle = await readFile(new URL('../products/coloring-books-bundle-29/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(bundle, /automatically on payment/i);
 });
 
 test('missing provider credentials cannot silently become an authenticated mapping', () => {
